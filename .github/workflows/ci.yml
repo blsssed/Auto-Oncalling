@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff, pyright, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/backend/uv.lock
+      - name: Install backend dependencies
+        working-directory: apps/backend
+        run: uv sync --frozen
+      - name: Prepare local project config for tests
+        # 测试会读取仓库级配置；CI 中从模板生成不含真实凭据的临时配置。
+        run: |
+          cp config/project.template.json config/project.json
+          cp config/user.project.template.json config/user.project.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          for path in (Path("config/project.json"), Path("config/user.project.json")):
+              data = json.loads(path.read_text(encoding="utf-8"))
+              llm = data.setdefault("llm", {})
+              llm["apiKey"] = "ci-test-key"
+              llm["chatModel"] = "ci-test-chat-model"
+              llm["embeddingModel"] = "ci-test-embedding-model"
+              path.write_text(json.dumps(data), encoding="utf-8")
+          PY
+          chmod 600 config/project.json config/user.project.json
+      - name: Ruff
+        working-directory: apps/backend
+        run: uv run ruff check .
+      - name: Pyright
+        working-directory: apps/backend
+        run: uv run pyright
+      - name: Pytest
+        working-directory: apps/backend
+        run: uv run pytest -q
+
+  frontend:
+    name: Frontend (typecheck, vitest, contracts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Frontend typecheck
+        run: npm run frontend:typecheck
+      - name: Frontend tests
+        run: npm run frontend:test
+      - name: Contracts typecheck
+        run: npm run contracts:typecheck
+      - name: Contracts tests
+        run: npm --workspace packages/api-contracts run test
+      - name: Docs build
+        run: npm run docs:build
