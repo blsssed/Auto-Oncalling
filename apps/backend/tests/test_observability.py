@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 import httpx
 import pytest
@@ -43,7 +44,8 @@ async def test_request_observability_preserves_correlation_and_aggregates_metric
 
     assert response.headers["X-Request-ID"] == "request-test"
     assert denied.status_code == 401
-    assert metrics.json()["data"]["requestCount"] >= 1
+    assert metrics.headers["content-type"].startswith("text/plain")
+    assert re.search(r"^http_requests_total [1-9]\d*$", metrics.text, re.MULTILINE)
     events = [
         json.loads(record.message) for record in caplog.records if record.message.startswith("{")
     ]
