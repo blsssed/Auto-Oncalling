@@ -11,6 +11,10 @@ const activeItems = [
 ];
 
 const archivedItems = [
+  { text: "stream-fault-isolation", link: "/changes/archive/2026-12-12-stream-fault-isolation/" },
+  { text: "self-service-profile-center", link: "/changes/archive/2026-12-12-self-service-profile-center/" },
+  { text: "chat-welcome-and-typing-feedback", link: "/changes/archive/2026-12-12-chat-welcome-and-typing-feedback/" },
+  { text: "add-optional-langfuse-tracing", link: "/changes/archive/2026-12-12-add-optional-langfuse-tracing/" },
   { text: "use-positive-idf-bm25", link: "/changes/archive/2026-07-11-use-positive-idf-bm25/" },
   { text: "show-retrieval-stage-ranks", link: "/changes/archive/2026-07-11-show-retrieval-stage-ranks/" },
   { text: "remove-project-config-from-git-history", link: "/changes/archive/2026-07-11-remove-project-config-from-git-history/" },

@@ -2,7 +2,9 @@
 
 链路位置：observe_request 中间件 → RequestMetrics → GET /metrics
 上游调用：api/app.py 的请求中间件
-下游消费：/metrics 返回的 requestCount/failureCount/avgLatencyMs
+下游消费：/metrics 以 Prometheus 文本格式返回 http_requests_total、
+http_request_failures_total 与延迟指标，并与 runtime_metrics 的后台任务、
+MCP 与 LLM token 指标合并输出。
 设计约束：
 - 单进程内存计数，重启清零，多 worker 之间不共享；
 - 只有 status >= 500 计为 failure；

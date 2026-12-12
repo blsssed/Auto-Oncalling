@@ -13,6 +13,10 @@ archivedDate: 2026-12-12
 
 <!--@include: ../../../openspec/changes/archive/2026-12-12-stream-fault-isolation/proposal.md-->
 
+## 设计
+
+<!--@include: ../../../openspec/changes/archive/2026-12-12-stream-fault-isolation/design.md-->
+
 ## 任务
 
 <!--@include: ../../../openspec/changes/archive/2026-12-12-stream-fault-isolation/tasks.md-->
