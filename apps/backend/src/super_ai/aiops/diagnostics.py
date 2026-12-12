@@ -159,6 +159,8 @@ class AiopsDiagnosticService:
         """
         self._repositories = repositories
         self._llm_provider = llm_provider
+        provider_config = getattr(llm_provider, "config", None)
+        self._llm_model = str(getattr(provider_config, "chat_model", "unknown"))
         self._retrieval_tool = retrieval_tool
         self._mcp_client = mcp_client
         self._mcp_client_provider = mcp_client_provider
@@ -342,6 +344,14 @@ class AiopsDiagnosticService:
             "text": render_metric_text(series),
             "series": series_statistics(series),
         }
+
+    def _usage_from_response(self, response: object, *, timer: LlmCallTimer) -> LlmUsage:
+        """读取一次调用的 token usage，并写入进程指标。"""
+        return usage_from_response(
+            response,
+            latency_ms=timer.elapsed_ms(),
+            model=self._llm_model,
+        )
 
     def _build_graph(self) -> Any:
         """编译 Plan → Execute → Replan → Report 状态图，replanner 是唯一分支点。"""
@@ -911,7 +921,7 @@ class AiopsDiagnosticService:
                     usage = usage.merge(LlmUsage(calls=1, latency_ms=timer.elapsed_ms()))
                     raise
                 parsed, raw = _structured_payload(raw_result, ReplanDecision)
-                usage = usage.merge(usage_from_response(raw, latency_ms=timer.elapsed_ms()))
+                usage = usage.merge(self._usage_from_response(raw, timer=timer))
                 decision = _json_dict(parsed.model_dump())
             except Exception:
                 timer = LlmCallTimer()
@@ -922,7 +932,7 @@ class AiopsDiagnosticService:
                     decision = None
                 else:
                     usage = usage.merge(
-                        usage_from_response(response, latency_ms=timer.elapsed_ms())
+                        self._usage_from_response(response, timer=timer)
                     )
                     try:
                         decision = _json_dict(json.loads(_model_text(response)))
@@ -1069,7 +1079,7 @@ class AiopsDiagnosticService:
                 usage = usage.merge(LlmUsage(calls=1, latency_ms=timer.elapsed_ms()))
                 raise
             parsed, raw = _structured_payload(raw_result, StructuredDiagnosis)
-            usage = usage.merge(usage_from_response(raw, latency_ms=timer.elapsed_ms()))
+            usage = usage.merge(self._usage_from_response(raw, timer=timer))
             diagnosis = validate_diagnosis(
                 str(redact(parsed.model_dump_json())), records, owner_user_id, task_id
             )
@@ -1082,7 +1092,7 @@ class AiopsDiagnosticService:
                 usage = usage.merge(LlmUsage(calls=1, latency_ms=timer.elapsed_ms()))
                 diagnosis = insufficient(reason + " 结构化报告或引用校验失败，未采纳模型结论。")
             else:
-                usage = usage.merge(usage_from_response(response, latency_ms=timer.elapsed_ms()))
+                usage = usage.merge(self._usage_from_response(response, timer=timer))
                 try:
                     diagnosis = validate_diagnosis(
                         str(redact(_model_text(response))), records, owner_user_id, task_id
@@ -1248,7 +1258,7 @@ class AiopsDiagnosticService:
                 usage = usage.merge(LlmUsage(calls=1, latency_ms=timer.elapsed_ms()))
                 raise
             parsed, raw = _structured_payload(raw_result, PlannedPlan)
-            usage = usage.merge(usage_from_response(raw, latency_ms=timer.elapsed_ms()))
+            usage = usage.merge(self._usage_from_response(raw, timer=timer))
             plan = cast(PlannedPlan, parsed)
             steps = self._build_scoped_steps(
                 _normalize_plan_steps([step.model_dump() for step in plan.steps], available_tools),
@@ -1262,7 +1272,7 @@ class AiopsDiagnosticService:
                 usage = usage.merge(LlmUsage(calls=1, latency_ms=timer.elapsed_ms()))
                 steps = []
             else:
-                usage = usage.merge(usage_from_response(response, latency_ms=timer.elapsed_ms()))
+                usage = usage.merge(self._usage_from_response(response, timer=timer))
                 try:
                     steps = self._build_scoped_steps(
                         _validated_plan(_model_text(response), available_tools), scope

@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import cast
 
+from super_ai.runtime_metrics import PROCESS_METRICS
+
 
 @dataclass(frozen=True)
 class LlmUsage:
@@ -62,11 +64,17 @@ def usage_of(value: object) -> LlmUsage:
     )
 
 
-def usage_from_response(response: object, *, latency_ms: int) -> LlmUsage:
+def usage_from_response(
+    response: object,
+    *,
+    latency_ms: int,
+    model: str = "unknown",
+) -> LlmUsage:
     """记录一次模型调用，并尽量读取 provider 的 usage_metadata。
 
     provider 未上报 metadata 时 token 记 0；total 缺失时退化为
-    prompt + completion，仍然可观测但可能偏低。
+    prompt + completion，仍然可观测但可能偏低。同时把输入/输出 token
+    累加到进程指标 ``llm_tokens_total{model,kind}``。
     """
     prompt = completion = total = 0
     metadata = getattr(response, "usage_metadata", None)
@@ -76,6 +84,8 @@ def usage_from_response(response: object, *, latency_ms: int) -> LlmUsage:
         completion = _as_int(values.get("output_tokens"))
         # 某些 provider 不返回 total_tokens，此时用输入+输出补齐。
         total = _as_int(values.get("total_tokens")) or prompt + completion
+    PROCESS_METRICS.record_llm_tokens(model=model, kind="input", tokens=prompt)
+    PROCESS_METRICS.record_llm_tokens(model=model, kind="output", tokens=completion)
     return LlmUsage(
         calls=1,
         prompt_tokens=prompt,

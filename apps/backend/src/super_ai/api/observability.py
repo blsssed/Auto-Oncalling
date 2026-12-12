@@ -49,3 +49,26 @@ class RequestMetrics:
                 failure_count=self._failure_count,
                 total_latency_ms=self._total_latency_ms,
             )
+
+    def render_prometheus(self) -> str:
+        """把请求计数渲染成 Prometheus 文本格式。"""
+        snapshot = self.snapshot()
+        average = (
+            snapshot.total_latency_ms / snapshot.request_count
+            if snapshot.request_count
+            else 0.0
+        )
+        return (
+            "# HELP http_requests_total Total HTTP requests handled by this process.\n"
+            "# TYPE http_requests_total counter\n"
+            f"http_requests_total {snapshot.request_count}\n"
+            "# HELP http_request_failures_total HTTP requests with status >= 500.\n"
+            "# TYPE http_request_failures_total counter\n"
+            f"http_request_failures_total {snapshot.failure_count}\n"
+            "# HELP http_request_latency_ms_total Cumulative request latency in milliseconds.\n"
+            "# TYPE http_request_latency_ms_total counter\n"
+            f"http_request_latency_ms_total {snapshot.total_latency_ms}\n"
+            "# HELP http_request_latency_ms_avg Average request latency in milliseconds.\n"
+            "# TYPE http_request_latency_ms_avg gauge\n"
+            f"http_request_latency_ms_avg {average}\n"
+        )

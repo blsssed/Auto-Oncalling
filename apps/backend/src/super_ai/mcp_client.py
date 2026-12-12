@@ -31,6 +31,7 @@ from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 
 from super_ai.observability import elapsed_ms, emit_event
+from super_ai.runtime_metrics import PROCESS_METRICS
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,7 @@ class LocalMcpClient:
                     ),
                 )
         except Exception as exc:
+            PROCESS_METRICS.record_mcp_tool_call(status="failed")
             emit_event(
                 logger,
                 "mcp.tool.failed",
@@ -201,6 +203,7 @@ class LocalMcpClient:
             raise
         # 工具返回 isError 视为失败，不把错误正文当作正常结果交给诊断链路。
         if result.isError:
+            PROCESS_METRICS.record_mcp_tool_call(status="failed")
             emit_event(
                 logger,
                 "mcp.tool.failed",
@@ -209,6 +212,7 @@ class LocalMcpClient:
                 durationMs=elapsed_ms(started_at),
             )
             raise McpClientError(f"MCP tool {name} returned an error")
+        PROCESS_METRICS.record_mcp_tool_call(status="completed")
         # 只提取 type/text 两个字段，不解析或记录完整的 MCP 响应结构。
         payload = [
             {"type": item.type, "text": getattr(item, "text", None)} for item in result.content

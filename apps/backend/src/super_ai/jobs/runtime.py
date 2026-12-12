@@ -35,6 +35,7 @@ from super_ai.memory.repositories import (
     JsonDict,
 )
 from super_ai.observability import emit_event
+from super_ai.runtime_metrics import PROCESS_METRICS
 
 logger = logging.getLogger(__name__)
 JobHandler: TypeAlias = Callable[["BackgroundJobContext"], Awaitable[None]]
@@ -160,6 +161,7 @@ class BackgroundJobRuntime:
                 error_message=f"No handler is registered for job kind: {job.kind}",
                 retry_at=_utc_now(),
             )
+            PROCESS_METRICS.record_background_job_run(kind=job.kind, outcome="failed")
             return
 
         emit_event(logger, "background.job.started", jobId=job.id, kind=job.kind)
@@ -173,6 +175,7 @@ class BackgroundJobRuntime:
             await context.raise_if_cancelled()
         except JobCancelled:
             await self._repository.mark_cancelled(job_id=job.id, worker_id=worker_id)
+            PROCESS_METRICS.record_background_job_run(kind=job.kind, outcome="cancelled")
             emit_event(logger, "background.job.cancelled", jobId=job.id, kind=job.kind)
         except Exception as exc:
             # 指数退避但封顶 30 秒，防止故障源把重试间隔拉得不可控。
@@ -183,6 +186,7 @@ class BackgroundJobRuntime:
                 error_message=_safe_error(exc),
                 retry_at=retry_at,
             )
+            PROCESS_METRICS.record_background_job_run(kind=job.kind, outcome="failed")
             emit_event(
                 logger,
                 "background.job.failed",
@@ -193,6 +197,7 @@ class BackgroundJobRuntime:
             )
         else:
             await self._repository.mark_succeeded(job_id=job.id, worker_id=worker_id)
+            PROCESS_METRICS.record_background_job_run(kind=job.kind, outcome="succeeded")
             emit_event(logger, "background.job.completed", jobId=job.id, kind=job.kind)
         finally:
             # 任务已结束，必须停心跳；否则这个任务会一直被续租，其他 worker 无法接管。
