@@ -13,6 +13,7 @@ from super_ai.memory.repositories import (
     PrometheusSourceRepository,
 )
 from super_ai.metrics import HttpPromqlProvider, MetricQueryError, MetricSeries
+from super_ai.outbound_url import OutboundPolicy, OutboundUrlError, validate_outbound_url
 
 # Prometheus 标识符字符集（label 名 / 指标名），`__name__` 天然被覆盖。
 _IDENTIFIER_PATTERN = re.compile(r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")
@@ -79,12 +80,14 @@ class PrometheusSourceService:
         seed_base_url: str | None = None,
         seed_timeout_seconds: int = 10,
         seed_max_series: int = 20,
+        outbound_policy: OutboundPolicy | None = None,
     ) -> None:
         self._repositories = repositories
         self._seed_name = seed_name
         self._seed_base_url = seed_base_url
         self._seed_timeout_seconds = seed_timeout_seconds
         self._seed_max_series = seed_max_series
+        self._outbound_policy = outbound_policy or OutboundPolicy()
 
     def _repository(self) -> PrometheusSourceRepository:
         repository = self._repositories.prometheus_sources
@@ -101,6 +104,7 @@ class PrometheusSourceService:
         if not self._seed_base_url:
             return records
         try:
+            await self._ensure_outbound(self._seed_base_url)
             await repository.create(
                 owner_user_id=owner_user_id,
                 source_id=f"prom_{uuid4().hex}",
@@ -129,6 +133,7 @@ class PrometheusSourceService:
         max_series: int,
     ) -> PrometheusSourceRecord:
         values = _validated_source(name, base_url, timeout_seconds, max_series)
+        await self._ensure_outbound(values.base_url)
         normalized_username, normalized_password = _normalized_credentials(username, password)
         if (normalized_username is None) != (normalized_password is None):
             raise PrometheusSourceError(
@@ -165,6 +170,7 @@ class PrometheusSourceService:
         max_series: int,
     ) -> PrometheusSourceRecord:
         values = _validated_source(name, base_url, timeout_seconds, max_series)
+        await self._ensure_outbound(values.base_url)
         repository = self._repository()
         existing = await repository.get(owner_user_id=owner_user_id, source_id=source_id)
         if existing is None:
@@ -207,6 +213,7 @@ class PrometheusSourceService:
         record = await repository.get(owner_user_id=owner_user_id, source_id=source_id)
         if record is None:
             raise PrometheusSourceError("AUTH_FORBIDDEN", "数据源不存在或不可访问。")
+        await self._ensure_outbound(record.base_url)
         ok = True
         error: str | None = None
         try:
@@ -317,7 +324,18 @@ class PrometheusSourceService:
             raise PrometheusSourceError("AUTH_FORBIDDEN", "数据源不存在或不可访问。")
         if not record.enabled:
             raise PrometheusSourceError("BUSINESS_CONFLICT", "数据源已停用，无法执行查询。")
+        # 真正发请求前再次校验，防止保存后 DNS 被改写到内网或元数据地址。
+        await self._ensure_outbound(record.base_url)
         return record, _provider_from_record(record)
+
+    async def _ensure_outbound(self, url: str) -> None:
+        try:
+            await validate_outbound_url(url, policy=self._outbound_policy)
+        except OutboundUrlError as exc:
+            raise PrometheusSourceError(
+                "VALIDATION_INVALID_ARGUMENT",
+                "数据源地址不被允许。",
+            ) from exc
 
 
 def _provider_from_record(record: PrometheusSourceRecord) -> HttpPromqlProvider:

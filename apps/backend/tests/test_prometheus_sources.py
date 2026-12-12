@@ -83,7 +83,7 @@ async def test_prometheus_source_crud_scope_and_password_semantics(
             headers=_headers(owner),
             json={
                 "name": "生产 Prometheus",
-                "baseUrl": "https://prometheus.example.com",
+                "baseUrl": "http://127.0.0.1:9090",
                 "username": "alice",
                 "password": "s3cret-value",
                 "enabled": True,
@@ -110,7 +110,7 @@ async def test_prometheus_source_crud_scope_and_password_semantics(
         updated = await client.put(
             f"/prometheus/sources/{source_id}",
             headers=_headers(owner),
-            json={"name": "生产 Prometheus", "baseUrl": "https://prometheus.example.com"},
+            json={"name": "生产 Prometheus", "baseUrl": "http://127.0.0.1:9090"},
         )
         repositories = app.state.memory_repositories
         kept = await repositories.prometheus_sources.get(
@@ -228,8 +228,19 @@ async def test_prometheus_query_endpoints_validate_and_shape_series(
     async def fake_label_values(self: HttpPromqlProvider, label: str):
         return ["up", "process_cpu_seconds_total"]
 
+    async def fake_query(
+        self: HttpPromqlProvider, *, query: str, at_seconds: float | None = None
+    ) -> list[MetricSeries]:
+        return [
+            MetricSeries(
+                metric={"__name__": "up", "job": "demo"},
+                values=((1_700_000_000.0, 1.0),),
+            )
+        ]
+
     monkeypatch.setattr(HttpPromqlProvider, "query_range", fake_query_range)
     monkeypatch.setattr(HttpPromqlProvider, "label_values", fake_label_values)
+    monkeypatch.setattr(HttpPromqlProvider, "query", fake_query)
     app = create_app(
         database_url=migrated_database_url,
         project_config_path=_write_config(tmp_path, with_prometheus=False),

@@ -64,6 +64,7 @@ from super_ai.alerts import (
 )
 from super_ai.auth.repositories import AuthRepository, UserRecord
 from super_ai.auth.service import AuthError, AuthResult, AuthService
+from super_ai.auth.settings import load_auth_settings
 from super_ai.auth.sqlite import SQLiteAuthRepository
 from super_ai.chat import (
     ChatAgentRunner,
@@ -163,8 +164,10 @@ from super_ai.observability import (
     reset_request_id,
     set_request_id,
 )
+from super_ai.outbound_url import load_outbound_policy
 from super_ai.project_config import (
     ProjectConfigurationError,
+    inspect_config_file_permissions,
     project_config_section,
     required_int,
     required_str,
@@ -461,11 +464,18 @@ def create_app(
         engine = create_memory_engine(database_url, config_path=resolved_project_config_path)
         session_factory = create_memory_session_factory(engine)
     app.state.project_config_path = resolved_project_config_path
+    app.state.outbound_policy = load_outbound_policy(resolved_project_config_path)
+    # 权限问题只告警不阻断：本地首次运行可能还没有配置文件。
+    _warn_insecure_config_permissions(resolved_project_config_path)
     app.state.memory_engine = engine
     app.state.memory_session_factory = session_factory
     auth_repository = SQLiteAuthRepository(session_factory)
     app.state.auth_repository = auth_repository
-    app.state.auth_service = AuthService(auth_repository)
+    app.state.auth_settings = load_auth_settings(resolved_project_config_path)
+    app.state.auth_service = AuthService(
+        auth_repository,
+        settings=app.state.auth_settings,
+    )
     repositories = create_sqlite_memory_repositories(session_factory)
     app.state.memory_repositories = repositories
     app.state.vector_store = vector_store or build_default_milvus_vector_store(
@@ -598,6 +608,9 @@ def create_app(
                 "status": "ready" if is_valid and is_ready else "degraded",
                 "configuration": configuration,
                 "dependencies": dependencies,
+                "permissionWarnings": _config_permission_warnings(
+                    request.app.state.project_config_path
+                ),
             },
             status_code=200 if is_valid and is_ready else 503,
         )
@@ -2123,6 +2136,7 @@ def _mcp_connection_service(request: Request) -> McpConnectionService:
         default_url=required_str(config, "clsSseUrl"),
         default_timeout_seconds=required_int(config, "timeoutSeconds"),
         default_retries=required_int(config, "retries"),
+        outbound_policy=request.app.state.outbound_policy,
     )
 
 
@@ -2136,7 +2150,11 @@ def _prometheus_source_service(request: Request) -> PrometheusSourceService:
         seed_base_url = required_str(config, "baseUrl")
     except ProjectConfigurationError:
         seed_base_url = None
-    return PrometheusSourceService(_memory_repositories(request), seed_base_url=seed_base_url)
+    return PrometheusSourceService(
+        _memory_repositories(request),
+        seed_base_url=seed_base_url,
+        outbound_policy=request.app.state.outbound_policy,
+    )
 
 
 async def _schedule_index_task(request: Request, *, owner_user_id: str, task_id: str) -> None:
@@ -2799,6 +2817,32 @@ def _configuration_check_payload(request: Request) -> dict[str, dict[str, object
             }
         )
     return configuration
+
+
+def _config_permission_warnings(
+    config_path: str | Path | None,
+) -> list[dict[str, object]]:
+    """返回过宽的配置文件权限；文件缺失或读取失败时静默跳过。"""
+    return [
+        {
+            "file": finding.file,
+            "groupReadable": finding.group_readable,
+            "worldReadable": finding.world_readable,
+        }
+        for finding in inspect_config_file_permissions(config_path)
+        if not finding.ok
+    ]
+
+
+def _warn_insecure_config_permissions(config_path: str | Path | None) -> None:
+    # 日志只记录文件名与权限位，不读取、不输出任何配置内容或密钥。
+    for warning in _config_permission_warnings(config_path):
+        logger.warning(
+            "config.permissions.too_open file=%s groupReadable=%s worldReadable=%s",
+            warning["file"],
+            warning["groupReadable"],
+            warning["worldReadable"],
+        )
 
 
 def _elapsed_ms(started_at: float) -> float:
