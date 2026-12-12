@@ -4,6 +4,7 @@
 
 定义经过身份验证的、后端持久化的 Vue 聊天工作区，包括安全的流式助理输出、引用展示和工具调用活动。
 ## Requirements
+
 ### Requirement: Persisted conversation workspace
 前端 SHALL 通过共享的后端 API 合同提供经过身份验证的中文聊天工作区，该工作区创建、列出、选择和删除当前 user 的聊天会话。工作区 SHALL 优先处理活动对话，同时保持会话控制紧凑且易于访问。
 
@@ -46,21 +47,26 @@
 - **THEN** 前端 MUST 显示每个工具名称、生命周期状态以及可用的绑定结果或错误摘要。
 
 ### Requirement: Responsive chat feedback states
+
 聊天工作区 SHALL 在桌面和窄版布局中提供中文的会话空状态、历史加载中状态、发送进行中状态、来源、工具活动和错误状态。在桌面布局中，对话外壳 SHALL 会使用可用的视口高度，并将消息滚动限制在转录区域，同时保持会话控制和创作器可用。
 
 #### Scenario: User has no conversations
+
 - **WHEN** 后端返回一个空的会话集合
 - **THEN** 工作区 MUST 渲染一个空的对话状态，并提供一个可用的命令以开始新的对话。
 
 #### Scenario: Send is in progress
-- **WHEN** 一个聊天发送正在进行中
-- **THEN** 作者 MUST 防止重复发送并显示响应正在流式传输。
+
+- **WHEN** 一个聊天发送正在进行中且助手草稿尚未出现首个内容字符
+- **THEN** 记录区 MUST 展示助手头像与三点打字指示；首个内容字符到达后 MUST 以真实流式内容取代该指示；`prefers-reduced-motion: reduce` 时指示 MUST NOT 使用动画
 
 #### Scenario: Long desktop conversation remains contained
+
 - **WHEN** 一个桌面对话的消息足够多，以至于超过了可见的工作区高度  
 - **THEN** 会话列表、对话头和创作者 MUST 在仅对话区域垂直滚动且页面 MUST NOT 随消息列表增长时仍保持可用。
 
 #### Scenario: Narrow screen renders chat controls
+
 - **WHEN** 在窄视口下查看工作区
 - **THEN** 会话选择、传记、创作器、源列表和工具活动控件 MUST 在不出现水平溢出的情况下仍可读且可操作。
 
@@ -146,17 +152,6 @@
 - **WHEN** keyboard user 在聊天界面的按钮、链接和表单控件间移动焦点
 - **THEN** 控件 MUST NOT 显示浏览器或应用注入的矩形 outline
 
-### Requirement: Empty chat transcript remains blank
-聊天工作区 SHALL 在当前会话没有消息且不处于加载状态时保持消息记录区域空白，不得渲染通用空状态标题、说明或装饰标记。
-
-#### Scenario: User opens a new empty conversation
-- **WHEN** 当前会话消息数组为空且加载已经完成
-- **THEN** transcript MUST NOT 显示“从一个问题开始”或“可以询问系统状态、排障建议或知识库中的内容”，MUST NOT 渲染 `.empty-state__mark`
-
-#### Scenario: Conversation is loading
-- **WHEN** 当前会话仍在加载
-- **THEN** transcript MUST 继续显示加载状态，不得用空白状态替代加载反馈
-
 ### Requirement: Session memory controls beside composer
 桌面 Web 聊天工作区 SHALL 在输入框右侧展示当前会话上下文占比和会话级记忆模式控件。
 
@@ -229,3 +224,75 @@
 #### Scenario: 用户评价引用
 - **WHEN** 用户在引用详情中提交反馈
 - **THEN** 反馈 MUST 关联助手消息与 citation id。
+
+### Requirement: New conversation welcome greeting
+
+聊天工作区 SHALL 在当前会话没有消息、未在加载且未在发送时，于记录区渲染一条助手欢迎信息，包含助手头像与中文能力说明（日志与监控分析、知识库检索、时间与工具辅助）；出现任意消息或进入发送/加载状态时 SHALL 隐藏。
+
+#### Scenario: User opens a new empty conversation
+
+- **WHEN** 当前会话消息数组为空且加载已完成
+- **THEN** transcript MUST 渲染助手欢迎信息（头像 + 能力说明），MUST NOT 渲染 `.empty-state__mark`
+
+#### Scenario: First message arrives
+
+- **WHEN** 会话中出现任意用户或助手消息
+- **THEN** 欢迎信息 MUST 隐藏，正常渲染消息列表
+
+#### Scenario: Conversation is loading
+
+- **WHEN** 当前会话仍在加载
+- **THEN** transcript MUST 继续显示加载状态，不得用欢迎信息替代加载反馈
+
+### Requirement: Optional dependency degrade in chat streaming
+
+聊天流 SHALL 把可选依赖的故障与核心对话链路解耦：MCP 工具源、会话标题生成、工具调用审计、回答后的落库与用量刷新失败时，流 MUST NOT 以 `error` 结束；真正影响回答生成的故障（如 LLM 本身不可用）仍按原 `error` 语义报错。
+
+#### Scenario: MCP tool source unavailable
+
+- **WHEN** 聊天流执行 MCP 工具发现失败（如 CLS MCP Server 未启动）
+- **THEN** runner MUST 记录脱敏日志、发送一条 `notice`（`CHAT_MCP_TOOLS_UNAVAILABLE`，含中文提示），并继续执行不加载 MCP 工具的对话；MUST NOT 发送 `error` 终止流
+
+#### Scenario: Title generation fails
+
+- **WHEN** 回答完成后生成会话标题失败
+- **THEN** 失败 MUST 仅记录日志，流 MUST 正常以 `complete` 结束，MUST NOT 产生 `error` 或用户可见错误
+
+#### Scenario: Post-answer persistence fails
+
+- **WHEN** 助手回答已完整流出后，助手消息落库或用量刷新失败
+- **THEN** 失败 MUST 记录日志，流 MUST 正常以 `complete` 结束，MUST NOT 发送 `error`
+
+#### Scenario: Tool call audit write fails
+
+- **WHEN** 单条工具调用审计写入失败
+- **THEN** runner MUST 跳过该条审计并记录日志，回答 MUST 继续
+
+#### Scenario: Memory preparation fails without context limit
+
+- **WHEN** `prepare_message` 因上下文超限以外的故障失败
+- **THEN** runner MUST 发送一条 `notice`（`CHAT_MEMORY_UNAVAILABLE`，含中文提示），以仅含当前消息的上下文继续执行，MUST NOT 发送 `error`
+
+#### Scenario: LLM itself fails
+
+- **WHEN** 回答生成期间 LLM 调用失败
+- **THEN** 流 MUST 按原语义发送 `error` 并终止，MUST NOT 用降级掩盖核心链路故障
+
+#### Scenario: Errors are sanitized
+
+- **WHEN** 任一降级路径记录日志
+- **THEN** 日志与提示 MUST NOT 包含 API key、token、密码或云凭据
+
+### Requirement: Frontend notice presentation
+
+前端 chat store SHALL 以非阻断方式展示 `notice` 事件：中文提示通过全局反馈呈现，流继续；错误目录新码 SHALL 有中文映射。
+
+#### Scenario: Notice arrives during streaming
+
+- **WHEN** 聊天流收到 `notice` 事件
+- **THEN** 前端 MUST 展示对应中文提示，MUST NOT 清空乐观消息或中止消费后续事件
+
+#### Scenario: Notice codes map to Chinese text
+
+- **WHEN** 提示码为 `CHAT_MCP_TOOLS_UNAVAILABLE` 或 `CHAT_MEMORY_UNAVAILABLE`
+- **THEN** 展示文本 MUST 为对应用户可读中文，MUST NOT 原样展示英文目录消息

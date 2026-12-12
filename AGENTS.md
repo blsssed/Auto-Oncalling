@@ -134,6 +134,7 @@ cp config/user.project.template.json config/user.project.json
 - 新增配置字段时同步基础模板、用户覆盖模板（如适用）、加载/校验逻辑、前端类型（如适用）和运维文档。
 - 不打印、记录、测试固化或在错误响应中暴露 API key、token、密码和云凭据。
 - 启动脚本可把本地 JSON 中的 CLS 凭据传给官方 CLI 进程，但应用代码不得改为读取环境变量作为配置源。
+- 认证与出站安全配置以 `config/project.template.json` 为准：`auth.session.absoluteDays`/`idleDays` 控制会话绝对与空闲过期，`auth.loginRateLimit.maxFailures`/`windowSeconds` 控制登录失败限流，`security.outboundPolicy` 控制 Prometheus/MCP 出站地址策略。修改默认值必须同步配置加载代码、测试与 `docs/operations-and-monitoring.md`。
 
 ## 数据安全与权限边界
 
@@ -165,6 +166,14 @@ cp config/user.project.template.json config/user.project.json
 - 每项需求必须有可验证的 `Scenario`，tasks 中必须包含测试或验证步骤。
 - 创建或归档 change 后，使用仓库的 `publish-openspec-wiki` 流程同步 `docs/changes/`，并确保 VitePress 可构建。
 - 完成实现后，先核对 tasks、运行验证并确认主规格一致，再归档；不要把未完成 change 标记为完成。
+
+## Agent Skills 来源与同步
+
+仓库保留 `.claude/skills` 与 `.codex/skills` 两份目录，不互为符号链接（Windows 兼容性优先）。权威来源按技能划分：
+
+- **`.claude/skills` 是 `frontend-design` 与 `learn-monitoring-chain` 的权威来源。** `.codex/skills` 对这两项保留指向 `.claude` 的指针存根（`SKILL.md` 只写来源路径），不要维护正文副本。修改时只改 `.claude` 版本；`frontend-design` 的 `LICENSE.txt` 也只保留在 `.claude/skills/frontend-design/`。
+- **`.codex/skills` 是 OpenSpec 系列技能（`openspec-*`）与 `publish-openspec-wiki`（含 `scripts/sync_wiki.py`）的权威来源。** OpenSpec/WIKI 流程与规范引用 `.codex/skills/publish-openspec-wiki` 路径；修改这些技能时只改 `.codex` 版本。
+- 需要新增另一侧技能时，手工复制（或按上述约定添加指针存根）并同步 frontmatter；不要使用符号链接、junction 或构建脚本镜像。
 
 ## 文档与 Git
 

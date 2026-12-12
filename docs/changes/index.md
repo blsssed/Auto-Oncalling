@@ -15,6 +15,10 @@ title: OpenSpec 变更
 
 ## 已归档
 
+- [stream-fault-isolation](/changes/archive/2026-12-12-stream-fault-isolation/)
+- [self-service-profile-center](/changes/archive/2026-12-12-self-service-profile-center/)
+- [chat-welcome-and-typing-feedback](/changes/archive/2026-12-12-chat-welcome-and-typing-feedback/)
+- [add-optional-langfuse-tracing](/changes/archive/2026-12-12-add-optional-langfuse-tracing/)
 - [use-positive-idf-bm25](/changes/archive/2026-07-11-use-positive-idf-bm25/)
 - [show-retrieval-stage-ranks](/changes/archive/2026-07-11-show-retrieval-stage-ranks/)
 - [remove-project-config-from-git-history](/changes/archive/2026-07-11-remove-project-config-from-git-history/)

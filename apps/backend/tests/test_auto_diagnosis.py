@@ -303,7 +303,7 @@ async def test_diagnostic_task_fails_when_runner_cannot_be_constructed(
             "embedding apiKey=sk-should-not-leak is not configured"
         )
 
-    monkeypatch.setattr("super_ai.api.app._aiops_diagnostic_runner", failing_runner)
+    monkeypatch.setattr("super_ai.api.deps._aiops_diagnostic_runner", failing_runner)
     handler = aiops_job_handler(app)
 
     with pytest.raises(ProjectConfigurationError):

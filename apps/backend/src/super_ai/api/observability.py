@@ -2,7 +2,9 @@
 
 链路位置：observe_request 中间件 → RequestMetrics → GET /metrics
 上游调用：api/app.py 的请求中间件
-下游消费：/metrics 返回的 requestCount/failureCount/avgLatencyMs
+下游消费：/metrics 以 Prometheus 文本格式返回 http_requests_total、
+http_request_failures_total 与延迟指标，并与 runtime_metrics 的后台任务、
+MCP 与 LLM token 指标合并输出。
 设计约束：
 - 单进程内存计数，重启清零，多 worker 之间不共享；
 - 只有 status >= 500 计为 failure；
@@ -49,3 +51,26 @@ class RequestMetrics:
                 failure_count=self._failure_count,
                 total_latency_ms=self._total_latency_ms,
             )
+
+    def render_prometheus(self) -> str:
+        """把请求计数渲染成 Prometheus 文本格式。"""
+        snapshot = self.snapshot()
+        average = (
+            snapshot.total_latency_ms / snapshot.request_count
+            if snapshot.request_count
+            else 0.0
+        )
+        return (
+            "# HELP http_requests_total Total HTTP requests handled by this process.\n"
+            "# TYPE http_requests_total counter\n"
+            f"http_requests_total {snapshot.request_count}\n"
+            "# HELP http_request_failures_total HTTP requests with status >= 500.\n"
+            "# TYPE http_request_failures_total counter\n"
+            f"http_request_failures_total {snapshot.failure_count}\n"
+            "# HELP http_request_latency_ms_total Cumulative request latency in milliseconds.\n"
+            "# TYPE http_request_latency_ms_total counter\n"
+            f"http_request_latency_ms_total {snapshot.total_latency_ms}\n"
+            "# HELP http_request_latency_ms_avg Average request latency in milliseconds.\n"
+            "# TYPE http_request_latency_ms_avg gauge\n"
+            f"http_request_latency_ms_avg {average}\n"
+        )

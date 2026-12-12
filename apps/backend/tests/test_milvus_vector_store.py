@@ -459,7 +459,7 @@ async def test_ready_endpoint_reports_milvus_readiness_without_startup_connectio
 ) -> None:
     import httpx
 
-    import super_ai.api.app as api_app
+    import super_ai.api.deps as api_app
     from super_ai.api.app import create_app
     from super_ai.llm import LlmProvider, LlmReadinessResult
     from super_ai.vector_store import MilvusHealthCheckResult

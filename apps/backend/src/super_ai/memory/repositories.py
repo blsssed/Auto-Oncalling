@@ -1083,6 +1083,10 @@ class BackgroundJobRepository(Protocol):
 
     async def list(self, *, owner_user_id: str) -> list[BackgroundJobRecord]: ...
 
+    async def count_by_kind_state(self) -> dict[tuple[str, str], int]:
+        """Count all background jobs grouped by kind and status for metrics."""
+        ...
+
     async def claim_next(
         self,
         *,

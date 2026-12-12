@@ -132,6 +132,16 @@ class SQLiteBackgroundJobRepository:
             rows = list((await session.scalars(stmt)).all())
         return [_background_job_record(row) for row in rows]
 
+    async def count_by_kind_state(self) -> dict[tuple[str, str], int]:
+        stmt = select(
+            BackgroundJobModel.kind,
+            BackgroundJobModel.status,
+            func.count(),
+        ).group_by(BackgroundJobModel.kind, BackgroundJobModel.status)
+        async with self._session_factory() as session:
+            rows = (await session.execute(stmt)).all()
+        return {(str(kind), str(status)): int(count) for kind, status, count in rows}
+
     async def claim_next(
         self,
         *,
