@@ -8,7 +8,7 @@ Agent Py 是一个本地优先的 AIOps 工作台。Vue 3 提供操作界面，F
 
 ### 账号、权限与工作台
 
-- **用户认证**：支持注册、登录、登出、认证状态恢复和当前用户信息查询；密码使用 Argon2 安全哈希，不保存明文。
+- **用户认证**：支持注册、登录、登出、认证状态恢复和当前用户信息查询；密码使用 Argon2 安全哈希，不保存明文。密码至少 12 个字符并拒绝内置弱口令；会话同时受 `auth.session.absoluteDays`（默认 30 天）与 `auth.session.idleDays`（默认 7 天）约束，过期返回 `AUTH_SESSION_EXPIRED`；登录失败按邮箱 + 客户端 IP 限流（`auth.loginRateLimit`，默认 15 分钟 5 次，超限 429）。
 - **用户与 tenant 隔离**：聊天、消息、知识库、文档、向量、索引任务、MCP 连接、AIOps、证据、报告、反馈和工具审计均按当前用户隔离，越权访问返回统一权限错误。
 - **个人中心**：左下角头像进入，支持自助修改模型配置（apiKey/baseUrl/对话与 Embedding/Rerank 模型等，保存即热生效无需重启）、可选的 Langfuse 追踪密钥（同样热生效、写掩码）、测试连接与运行状态面板、昵称修改和密码修改（改密码吊销全部会话）。
 - **中文响应式工作台**：提供对话、知识库、监控中心、智能诊断和 MCP 连接受保护路由，桌面与移动端共用一致导航和状态表达。
@@ -60,7 +60,7 @@ Agent Py 是一个本地优先的 AIOps 工作台。Vue 3 提供操作界面，F
 - **Durable job runtime**：SQLite 保存后台任务、事件、尝试次数和租约；Worker 支持并发领取、心跳续租、进程重启恢复、指数退避重试、超时和协作式取消。
 - **Repository 存储边界**：SQLAlchemy 模型和 Repository 隔离业务层与 SQLite 细节，Alembic 管理迁移，并为后续替换 PostgreSQL 保留边界。
 - **统一 API 契约**：`packages/api-contracts` 是前后端共享的 HTTP、错误码、OpenAPI 和 SSE 类型来源，覆盖认证、聊天、知识库、后台任务、反馈、MCP 和 AIOps。
-- **运行状态检查与指标**：`/health` 检查存活，`/ready` 检查 SQLite、Milvus、Qwen 与 MCP，`/config/check` 校验项目配置，`/metrics` 暴露本地请求指标。
+- **运行状态检查与指标**：`/health` 检查存活，`/ready` 检查 SQLite、Milvus、Qwen 与 MCP，`/config/check` 校验项目配置并返回配置文件权限告警，`/metrics` 以 Prometheus 文本格式暴露请求指标、`background_jobs`、`background_job_runs_total`、`mcp_tool_calls_total` 与 `llm_tokens_total`。
 - **结构化可观测性**：请求日志包含 request id、路径、状态和耗时；敏感字段统一脱敏，Agent/MCP 工具调用有独立审计生命周期。
 - **真实演示数据工具**：提供显式脚本上传 Java 电商事故 CLS 日志、发布本地告警和索引 SOP，可完成“告警 -> 诊断 -> 证据 -> 报告 -> 案例知识”的完整演示。
 - **本地优先启动**：Docker Compose 仅托管 etcd、MinIO、Milvus、Attu、Alertmanager 和 Prometheus；前端、后端与 CLS MCP Server 使用 macOS/Linux/Windows 本机启动脚本运行。
@@ -115,6 +115,8 @@ cp config/user.project.template.json config/user.project.json
 - `config/project.template.json`、`config/user.project.template.json`：可安全提交的配置模板。
 
 两个本地配置文件均被 Git 忽略。请阅读[配置与运维教程](docs/operations-and-monitoring.md)填写模型密钥、CLS 凭据与其他本机配置，禁止将真实凭据加入版本控制。
+
+认证与出站安全相关配置：`auth.session`（`absoluteDays`/`idleDays`）、`auth.loginRateLimit`（`maxFailures`/`windowSeconds`）和 `security.outboundPolicy`（`allow-private` 默认 / `public-only`）。含义、默认值与残余风险见配置与运维教程。
 
 ## 本地开发
 
