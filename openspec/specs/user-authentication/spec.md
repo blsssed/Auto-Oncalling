@@ -102,7 +102,7 @@
 
 ### Requirement: 修改密码
 
-系统 SHALL 提供受认证保护的 `PUT /auth/password` 接口。修改时 MUST 校验当前密码（不匹配返回 `AUTH_PASSWORD_MISMATCH`），新密码 MUST 至少 8 字符；成功后密码 MUST 以 Argon2 重哈希，且该用户的全部认证会话 MUST 被吊销。
+系统 SHALL 提供受认证保护的 `PUT /auth/password` 接口。修改时 MUST 校验当前密码（不匹配返回 `AUTH_PASSWORD_MISMATCH`），新密码 MUST 至少 12 字符；成功后密码 MUST 以 Argon2 重哈希，且该用户的全部认证会话 MUST 被吊销。
 
 #### Scenario: 成功修改密码
 
