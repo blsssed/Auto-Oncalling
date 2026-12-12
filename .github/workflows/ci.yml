@@ -37,9 +37,9 @@ jobs:
           for path in (Path("config/project.json"), Path("config/user.project.json")):
               data = json.loads(path.read_text(encoding="utf-8"))
               llm = data.setdefault("llm", {})
+              # 只替换密钥，模型名保留模板默认值（chatModel 必须有对应的
+              # modelCapabilities 配置，伪造模型名会让诊断/聊天测试 500）。
               llm["apiKey"] = "ci-test-key"
-              llm["chatModel"] = "ci-test-chat-model"
-              llm["embeddingModel"] = "ci-test-embedding-model"
               path.write_text(json.dumps(data), encoding="utf-8")
           PY
           chmod 600 config/project.json config/user.project.json
