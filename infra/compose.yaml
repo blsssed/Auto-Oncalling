@@ -53,7 +53,8 @@ services:
     restart: unless-stopped
 
   milvus:
-    image: milvusdb/milvus:v3.0-beta
+    # digest 由 Docker Hub manifest 查询得到（2026-12-12），未拉取镜像。
+    image: milvusdb/milvus:v3.0-beta@sha256:0a030f267a16358901c662adac02813027ace9e23bfbe6db66528e4fd1c28168
     command: ["milvus", "run", "standalone"]
     environment:
       ETCD_ENDPOINTS: etcd:2379
