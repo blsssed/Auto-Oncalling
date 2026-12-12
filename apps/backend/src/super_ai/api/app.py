@@ -62,6 +62,7 @@ from super_ai.alerts import (
     AlertProviderError,
     build_alertmanager_alert_provider,
 )
+from super_ai.api.sse import sse_response
 from super_ai.auth.repositories import AuthRepository, UserRecord
 from super_ai.auth.service import AuthError, AuthResult, AuthService
 from super_ai.auth.settings import load_auth_settings
@@ -1732,11 +1733,7 @@ def create_app(
             ):
                 yield encode_sse(event)
 
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
+        return sse_response(event_stream())
 
     @app.post("/chat/sessions/{session_id}/messages:clear")
     async def clear_chat_messages(
@@ -1861,10 +1858,8 @@ def create_app(
                 request.app, owner_user_id=user.id
             )
 
-        return StreamingResponse(
-            alert_snapshot_stream(repository, diagnosis_loader=load_diagnosis_entries),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
+        return sse_response(
+            alert_snapshot_stream(repository, diagnosis_loader=load_diagnosis_entries)
         )
 
     @app.get("/aiops/diagnostics")
@@ -2006,9 +2001,16 @@ def create_app(
         # 确保 worker 已在运行，客户端才开始等待事件。
         await _background_job_runtime(request).start()
 
+        last_event_id = request.headers.get("last-event-id")
+
         async def event_stream() -> AsyncIterator[str]:
-            # 从 sequence 0 回放持久化事件，断线重连也能补齐历史。
-            sequence = 0
+            # 优先从 Last-Event-ID 对应的 sequence 之后回放；缺失时从头开始。
+            sequence = await _diagnostic_replay_sequence(
+                repository,
+                owner_user_id=user.id,
+                job_id=job.id,
+                last_event_id=last_event_id,
+            )
             error_emitted = False
             while True:
                 events = await repository.list_events(
@@ -2030,11 +2032,7 @@ def create_app(
                     return
                 await asyncio.sleep(0.1)
 
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
+        return sse_response(event_stream())
 
     @app.post("/aiops/diagnostics/{diagnostic_id}:save-to-knowledge")
     async def save_aiops_diagnostic_case(
@@ -2556,6 +2554,30 @@ def _background_job_error_event() -> dict[str, object]:
             "message": message,
         },
     }
+
+
+async def _diagnostic_replay_sequence(
+    repository: BackgroundJobRepository,
+    *,
+    owner_user_id: str,
+    job_id: str,
+    last_event_id: str | None,
+) -> int:
+    """把 Last-Event-ID（共享事件 id）映射为持久化事件的 sequence。
+
+    事件 id 与 sequence 不是同一个值；找不到时从头回放，宁可重复也不漏事件。
+    """
+    if not last_event_id:
+        return 0
+    events = await repository.list_events(
+        owner_user_id=owner_user_id,
+        job_id=job_id,
+        after_sequence=0,
+    )
+    for event in events:
+        if event.payload.get("id") == last_event_id:
+            return event.sequence
+    return 0
 
 
 def _user_feedback_payload(record: UserFeedbackRecord) -> dict[str, object]:
