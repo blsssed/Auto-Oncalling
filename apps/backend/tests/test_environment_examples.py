@@ -36,6 +36,12 @@ def test_local_project_configs_are_ignored_and_templates_are_sanitized() -> None
     assert base_template["langfuse"]["publicKey"] == ""
     assert base_template["langfuse"]["secretKey"] == ""
     assert base_template["langfuse"]["host"] == "https://cloud.langfuse.com"
+    assert base_template["auth"]["session"] == {"absoluteDays": 30, "idleDays": 7}
+    assert base_template["auth"]["loginRateLimit"] == {
+        "maxFailures": 5,
+        "windowSeconds": 900,
+    }
+    assert base_template["security"]["outboundPolicy"] == "allow-private"
     assert user_template["llm"]["apiKey"] == ""
     assert user_template["llm"]["embedding"]["apiKey"] == ""
     assert user_template["llm"]["embedding"]["baseUrl"] == ""

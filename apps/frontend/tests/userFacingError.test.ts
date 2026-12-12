@@ -26,6 +26,29 @@ describe("user facing error mapping", () => {
     ).toBe("会话记忆暂时不可用，本次回答仅基于当前消息。");
   });
 
+  it("maps session expiry and login rate limiting to Chinese notices", () => {
+    expect(
+      toUserFacingError({
+        error: {
+          code: "AUTH_SESSION_EXPIRED",
+          category: "auth",
+          httpStatus: 401,
+          message: "The authentication session has expired."
+        }
+      })
+    ).toBe("登录已过期，请重新登录。");
+    expect(
+      toUserFacingError({
+        error: {
+          code: "AUTH_LOGIN_RATE_LIMITED",
+          category: "auth",
+          httpStatus: 429,
+          message: "Too many attempts."
+        }
+      })
+    ).toBe("登录尝试过于频繁，请稍后再试。");
+  });
+
   it("passes through specific transport-level Chinese details for unknown codes", () => {
     expect(
       toUserFacingError({

@@ -18,7 +18,9 @@ ERROR_DEFINITIONS = {
     ),
     "AUTH_FORBIDDEN": ("auth", 403, "You do not have permission to access this resource."),
     "AUTH_INVALID_CREDENTIALS": ("auth", 401, "Invalid credentials."),
+    "AUTH_LOGIN_RATE_LIMITED": ("auth", 429, "登录尝试过于频繁，请稍后再试。"),
     "AUTH_PASSWORD_MISMATCH": ("auth", 401, "The current password does not match."),
+    "AUTH_SESSION_EXPIRED": ("auth", 401, "登录已过期，请重新登录。"),
     "AUTH_SESSION_REVOKED": ("auth", 401, "The authentication session has been revoked."),
     "AUTH_UNAUTHENTICATED": ("auth", 401, "Authentication is required."),
     "BUSINESS_CONFLICT": (

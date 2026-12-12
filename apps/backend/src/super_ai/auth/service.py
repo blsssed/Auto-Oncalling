@@ -3,18 +3,60 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from pwdlib import PasswordHash
 from sqlalchemy.exc import IntegrityError
 
+from super_ai.auth.rate_limit import LoginRateLimiter
 from super_ai.auth.repositories import AuthRepository, UserRecord
+from super_ai.auth.settings import AuthSettings
+from super_ai.observability import emit_event
 
-MIN_PASSWORD_LENGTH = 8
+logger = logging.getLogger(__name__)
+
+MIN_PASSWORD_LENGTH = 12
 MAX_DISPLAY_NAME_LENGTH = 160
+
+# 内置弱口令表，不联网；只做大小写归一后的精确匹配，避免误伤正常密码。
+_COMMON_WEAK_PASSWORDS = frozenset(
+    {
+        "123456",
+        "1234567",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "123456789012",
+        "111111111111",
+        "000000000000",
+        "aaaaaaaaaaaa",
+        "abc123456789",
+        "admin1234567",
+        "changeme1234",
+        "default12345",
+        "iloveyou1234",
+        "letmein12345",
+        "monkey123456",
+        "password",
+        "password1",
+        "password12",
+        "password123",
+        "password1234",
+        "passw0rd1234",
+        "qwerty123456",
+        "qwertyuiop12",
+        "qwertyuiop123",
+        "sunshine1234",
+        "superman1234",
+        "trustno12345",
+        "welcome12345",
+        "zaq12wsxcde3",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,9 +82,20 @@ class AuthService:
         repository: AuthRepository,
         *,
         password_hash: PasswordHash | None = None,
+        settings: AuthSettings | None = None,
+        login_rate_limiter: LoginRateLimiter | None = None,
     ) -> None:
+        resolved_settings = settings or AuthSettings()
         self._repository = repository
         self._password_hash = password_hash or PasswordHash.recommended()
+        self._session_absolute_lifetime = timedelta(
+            days=resolved_settings.session_absolute_days
+        )
+        self._session_idle_timeout = timedelta(days=resolved_settings.session_idle_days)
+        self._login_rate_limiter = login_rate_limiter or LoginRateLimiter(
+            max_failures=resolved_settings.login_max_failures,
+            window_seconds=float(resolved_settings.login_window_seconds),
+        )
 
     async def register(self, *, email: str, display_name: str, password: str) -> AuthResult:
         normalized_email = normalize_email(email)
@@ -64,14 +117,33 @@ class AuthService:
 
         return await self._create_auth_result(user=user, created_at=now)
 
-    async def login(self, *, email: str, password: str) -> AuthResult:
+    async def login(
+        self,
+        *,
+        email: str,
+        password: str,
+        client_ip: str | None = None,
+    ) -> AuthResult:
         normalized_email = normalize_email(email)
+        rate_key = _login_rate_key(normalized_email, client_ip)
+        if self._login_rate_limiter.is_limited(rate_key):
+            # 只记录邮箱哈希与 IP，绝不把明文邮箱或密码写入日志。
+            emit_event(
+                logger,
+                "auth.login.rate_limited",
+                emailHash=_email_hash(normalized_email)[:16],
+                clientIp=client_ip or "unknown",
+            )
+            raise AuthError("AUTH_LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后再试。")
         user = await self._repository.find_user_by_email(normalized_email)
         if user is None:
             _verify_dummy_password(self._password_hash)
+            self._login_rate_limiter.record_failure(rate_key)
             raise AuthError("AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
         if not self._password_hash.verify(password, user.password_hash):
+            self._login_rate_limiter.record_failure(rate_key)
             raise AuthError("AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
+        self._login_rate_limiter.clear(rate_key)
         return await self._create_auth_result(user=user, created_at=_utc_now())
 
     async def authenticate_token(self, token: str) -> UserRecord:
@@ -83,10 +155,15 @@ class AuthService:
             raise AuthError("AUTH_UNAUTHENTICATED", "Authentication is required.")
         if session.revoked_at is not None:
             raise AuthError("AUTH_SESSION_REVOKED", "The authentication session has been revoked.")
+        now = _utc_now()
+        # 绝对过期与空闲过期任一命中都立即吊销，后续请求按 revoked 处理。
+        if now >= session.expires_at or now - session.last_seen_at >= self._session_idle_timeout:
+            await self._repository.revoke_session(session.id, now)
+            raise AuthError("AUTH_SESSION_EXPIRED", "The authentication session has expired.")
         user = await self._repository.find_user_by_id(session.user_id)
         if user is None:
             raise AuthError("AUTH_UNAUTHENTICATED", "Authentication is required.")
-        await self._repository.touch_session(session.id, _utc_now())
+        await self._repository.touch_session(session.id, now)
         return user
 
     async def update_profile(self, *, user_id: str, display_name: str) -> UserRecord:
@@ -119,11 +196,7 @@ class AuthService:
             raise AuthError("AUTH_UNAUTHENTICATED", "Authentication is required.")
         if not self._password_hash.verify(current_password, user.password_hash):
             raise AuthError("AUTH_PASSWORD_MISMATCH", "The current password does not match.")
-        if len(new_password) < MIN_PASSWORD_LENGTH:
-            raise AuthError(
-                "VALIDATION_INVALID_ARGUMENT",
-                f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
-            )
+        _validate_password(new_password)
         now = _utc_now()
         updated = await self._repository.update_user_password_hash(
             user_id=user_id,
@@ -151,6 +224,7 @@ class AuthService:
             user_id=user.id,
             token_hash=hash_token(token),
             created_at=created_at,
+            expires_at=created_at + self._session_absolute_lifetime,
         )
         return AuthResult(user=user, access_token=token)
 
@@ -168,8 +242,25 @@ def _validate_registration(email: str, display_name: str, password: str) -> None
         raise AuthError("VALIDATION_INVALID_ARGUMENT", "A valid email is required.")
     if not display_name:
         raise AuthError("VALIDATION_MISSING_FIELD", "Display name is required.")
+    _validate_password(password)
+
+
+def _validate_password(password: str) -> None:
     if len(password) < MIN_PASSWORD_LENGTH:
-        raise AuthError("VALIDATION_INVALID_ARGUMENT", "Password must be at least 8 characters.")
+        raise AuthError(
+            "VALIDATION_INVALID_ARGUMENT",
+            f"密码长度至少为 {MIN_PASSWORD_LENGTH} 个字符。",
+        )
+    if password.strip().lower() in _COMMON_WEAK_PASSWORDS:
+        raise AuthError("VALIDATION_INVALID_ARGUMENT", "密码过于常见，请使用更难猜测的密码。")
+
+
+def _email_hash(email: str) -> str:
+    return hashlib.sha256(email.encode("utf-8")).hexdigest()
+
+
+def _login_rate_key(email: str, client_ip: str | None) -> str:
+    return f"{_email_hash(email)}:{client_ip or 'unknown'}"
 
 
 def _verify_dummy_password(password_hash: PasswordHash) -> None:

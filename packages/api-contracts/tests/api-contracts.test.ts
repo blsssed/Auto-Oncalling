@@ -198,6 +198,14 @@ describe("error code catalog", () => {
       httpStatus: 403,
       message: expect.stringContaining("permission")
     });
+    expect(API_ERROR_CODES.AUTH_SESSION_EXPIRED).toMatchObject({
+      category: "auth",
+      httpStatus: 401
+    });
+    expect(API_ERROR_CODES.AUTH_LOGIN_RATE_LIMITED).toMatchObject({
+      category: "auth",
+      httpStatus: 429
+    });
     expect(API_ERROR_CODES.AUTH_PASSWORD_MISMATCH).toMatchObject({
       category: "auth",
       httpStatus: 401,

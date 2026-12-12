@@ -38,6 +38,45 @@ cp config/user.project.template.json config/user.project.json
 
 「个人中心 → 个人信息」支持修改昵称（`PUT /auth/profile`）与修改密码（`PUT /auth/password`）。修改密码需验证当前密码，成功后**该用户全部登录会话被吊销**，需要用新密码重新登录。
 
+## 认证会话、登录限流与密码策略
+
+`config/project.json` 的 `auth` 段控制会话生命周期与登录防护：
+
+| 配置字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `auth.session.absoluteDays` | `30` | 会话绝对有效期（天），从创建时算起 |
+| `auth.session.idleDays` | `7` | 会话空闲有效期（天），从最后一次认证算起 |
+| `auth.loginRateLimit.maxFailures` | `5` | 滑动窗口内允许的失败次数 |
+| `auth.loginRateLimit.windowSeconds` | `900` | 滑动窗口长度（秒） |
+
+- 会话超过绝对有效期或空闲有效期时，认证请求返回 `AUTH_SESSION_EXPIRED`（HTTP 401），服务端同时吊销该会话；再次使用同一 token 会得到 `AUTH_SESSION_REVOKED`。每次成功认证都会刷新空闲计时。
+- 登录失败按「邮箱 + 客户端 IP」计数。窗口内失败达到上限后，即使密码正确也返回 HTTP 429 `AUTH_LOGIN_RATE_LIMITED`；成功登录清零该计数。限流日志只记录邮箱哈希与 IP，不写明文邮箱。
+- **已知限制**：限流状态保存在当前进程内，重启后清零；多进程部署时每个进程独立计数。本地优先的单进程部署可以接受，若未来改为多实例部署需要迁移到共享存储。
+- 密码长度至少 12 个字符，并拒绝内置常见弱口令表；注册与修改密码使用同一策略。已注册用户不受影响，直到其主动修改密码。
+
+## 出站地址安全校验（SSRF）
+
+Prometheus 数据源与 MCP 连接共用 `security.outboundPolicy` 校验：
+
+| 配置值 | 行为 |
+| --- | --- |
+| `allow-private`（默认） | 允许回环与私网地址，便于本机 Prometheus / CLS MCP；仍拒绝云元数据、链路本地、未指定、多播与保留地址 |
+| `public-only` | 在上一行基础上额外拒绝回环与私网地址 |
+
+- 始终拒绝：非 `http`/`https`、URL 带 userinfo、`169.254.169.254`、`fd00:ec2::254`、`metadata.google.internal` 等元数据目标、`fe80::/10` 与 `169.254.0.0/16` 链路本地地址、`0.0.0.0`、多播和保留地址。
+- 保存数据源/连接、执行 `:check` 以及真正发起请求前都会校验；每次校验重新解析 DNS，并对**所有**解析结果检查，防止 DNS 变更绕过创建时的检查。
+- Prometheus HTTP 客户端显式关闭自动重定向。MCP 传输由官方 SDK 管理，无法完全关闭重定向；这是残余风险。需要严格隔离时请设置 `public-only`，并在网络层限制 MCP Server 的出站访问。
+
+## 配置文件权限
+
+`config/project.json` 与 `config/user.project.json` 含模型密钥、CLS 凭据等敏感信息，建议设置为仅当前用户可读写：
+
+```bash
+chmod 600 config/project.json config/user.project.json
+```
+
+启动时与 `GET /config/check` 都会检查这两个文件是否被 group/world 可读；问题只告警、不阻断启动，并通过 `permissionWarnings` 返回。日志只包含文件名与权限位，不读取或输出文件内容。
+
 ## Langfuse 追踪（可选）
 
 Langfuse 追踪默认关闭。启用方式：在本地 `config/project.json`（或 `user.project.json`）中将 `langfuse.enabled` 设为 `true`，并填入 [app.langfuse.com](https://app.langfuse.com) 项目的 `publicKey` / `secretKey`；`host` 默认 `https://cloud.langfuse.com`，一般无需修改。

@@ -667,8 +667,13 @@ def create_app(
     @app.post("/auth/login")
     async def login(request: Request, body: LoginRequest) -> object:
         service = _auth_service(request)
+        client_ip = request.client.host if request.client is not None else None
         try:
-            result = await service.login(email=body.email, password=body.password)
+            result = await service.login(
+                email=body.email,
+                password=body.password,
+                client_ip=client_ip,
+            )
         except AuthError as exc:
             raise _api_error(exc) from exc
         return success_response(request, _auth_result_payload(result))
