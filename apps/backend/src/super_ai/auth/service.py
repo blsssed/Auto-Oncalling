@@ -126,7 +126,7 @@ class AuthService:
     ) -> AuthResult:
         normalized_email = normalize_email(email)
         rate_key = _login_rate_key(normalized_email, client_ip)
-        if self._login_rate_limiter.is_limited(rate_key):
+        if self._login_rate_limiter.is_limited(rate_key, ip=client_ip):
             # 只记录邮箱哈希与 IP，绝不把明文邮箱或密码写入日志。
             emit_event(
                 logger,
@@ -138,10 +138,10 @@ class AuthService:
         user = await self._repository.find_user_by_email(normalized_email)
         if user is None:
             _verify_dummy_password(self._password_hash)
-            self._login_rate_limiter.record_failure(rate_key)
+            self._login_rate_limiter.record_failure(rate_key, ip=client_ip)
             raise AuthError("AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
         if not self._password_hash.verify(password, user.password_hash):
-            self._login_rate_limiter.record_failure(rate_key)
+            self._login_rate_limiter.record_failure(rate_key, ip=client_ip)
             raise AuthError("AUTH_INVALID_CREDENTIALS", "Invalid credentials.")
         self._login_rate_limiter.clear(rate_key)
         return await self._create_auth_result(user=user, created_at=_utc_now())
@@ -246,6 +246,8 @@ def _validate_registration(email: str, display_name: str, password: str) -> None
 
 
 def _validate_password(password: str) -> None:
+    if password.strip() == "":
+        raise AuthError("VALIDATION_INVALID_ARGUMENT", "密码不能只包含空白字符。")
     if len(password) < MIN_PASSWORD_LENGTH:
         raise AuthError(
             "VALIDATION_INVALID_ARGUMENT",

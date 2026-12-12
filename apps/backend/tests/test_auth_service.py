@@ -302,6 +302,46 @@ async def test_successful_login_resets_failure_window(migrated_database_url: str
         await engine.dispose()
 
 
+def test_login_rate_limit_tracks_ip_across_accounts() -> None:
+    now = [0.0]
+    limiter = LoginRateLimiter(
+        max_failures=100,
+        max_ip_failures=3,
+        window_seconds=900,
+        clock=lambda: now[0],
+    )
+
+    for index in range(3):
+        limiter.record_failure(f"account-{index}", ip="203.0.113.9")
+
+    assert limiter.is_limited("another-account", ip="203.0.113.9")
+    assert not limiter.is_limited("another-account", ip="203.0.113.10")
+    now[0] += 901
+    assert not limiter.is_limited("another-account", ip="203.0.113.9")
+
+
+def test_login_rate_limit_evicts_oldest_keys_at_capacity() -> None:
+    now = [0.0]
+    limiter = LoginRateLimiter(
+        max_failures=2,
+        window_seconds=900,
+        max_keys=2,
+        clock=lambda: now[0],
+    )
+
+    limiter.record_failure("a")
+    limiter.record_failure("a")
+    assert limiter.is_limited("a")
+    limiter.record_failure("b")
+    limiter.record_failure("c")
+
+    # 容量为 2 时最久未失败的 a 被淘汰，记录随之消失。
+    assert not limiter.is_limited("a")
+    limiter.record_failure("a")
+    limiter.record_failure("a")
+    assert limiter.is_limited("a")
+
+
 @pytest.mark.asyncio
 async def test_password_policy_rejects_short_and_common_passwords(
     migrated_database_url: str,
@@ -321,6 +361,12 @@ async def test_password_policy_rejects_short_and_common_passwords(
                 display_name="Weak",
                 password="password1234",
             )
+        with pytest.raises(AuthError) as blank_exc:
+            await service.register(
+                email="blank@example.com",
+                display_name="Blank",
+                password="            ",
+            )
 
         result = await service.register(
             email="timi@example.com",
@@ -339,6 +385,8 @@ async def test_password_policy_rejects_short_and_common_passwords(
     assert short_exc.value.code == "VALIDATION_INVALID_ARGUMENT"
     assert weak_exc.value.code == "VALIDATION_INVALID_ARGUMENT"
     assert "过于常见" in str(weak_exc.value)
+    assert blank_exc.value.code == "VALIDATION_INVALID_ARGUMENT"
+    assert "空白" in str(blank_exc.value)
     assert change_exc.value.code == "VALIDATION_INVALID_ARGUMENT"
 
 

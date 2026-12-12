@@ -60,7 +60,9 @@ async def heartbeat_stream(
     finally:
         if pending is not None:
             pending.cancel()
-            with suppress(asyncio.CancelledError):
+            # pending 可能已以 StopAsyncIteration 或业务异常结束；
+            # 清理阶段必须吞掉它们，确保下面一定执行 aclose()。
+            with suppress(BaseException):
                 await pending
         aclose = cast(
             Callable[[], Awaitable[object]] | None,

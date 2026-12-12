@@ -65,7 +65,8 @@ Prometheus 数据源与 MCP 连接共用 `security.outboundPolicy` 校验：
 
 - 始终拒绝：非 `http`/`https`、URL 带 userinfo、`169.254.169.254`、`fd00:ec2::254`、`metadata.google.internal` 等元数据目标、`fe80::/10` 与 `169.254.0.0/16` 链路本地地址、`0.0.0.0`、多播和保留地址。
 - 保存数据源/连接、执行 `:check` 以及真正发起请求前都会校验；每次校验重新解析 DNS，并对**所有**解析结果检查，防止 DNS 变更绕过创建时的检查。
-- Prometheus HTTP 客户端显式关闭自动重定向。MCP 传输由官方 SDK 管理，无法完全关闭重定向；这是残余风险。需要严格隔离时请设置 `public-only`，并在网络层限制 MCP Server 的出站访问。
+- Prometheus、告警源与 rerank 的 HTTP 客户端显式关闭自动重定向；Streamable HTTP MCP 客户端也关闭重定向。MCP SSE 传输由官方 SDK 管理，无法完全关闭重定向；这是残余风险。需要严格隔离时请设置 `public-only`，并在网络层限制 MCP Server 的出站访问。
+- `security.outboundPolicy` 在应用启动时读取；修改后需要重启后端才会生效。损坏的配置文件会回退到更严格的 `public-only`，而不是 `allow-private`。
 
 ## 配置文件权限
 

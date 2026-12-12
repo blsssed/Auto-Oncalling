@@ -97,9 +97,11 @@ def test_auth_session_expiry_migration_backfills_and_downgrades(tmp_path: Path) 
         engine.dispose()
 
     created_at = datetime.fromisoformat(str(row[0]))
+    last_seen_at = datetime.fromisoformat(str(row[1]))
     expires_at = datetime.fromisoformat(str(row[2]))
     assert expires_at - created_at == timedelta(days=30)
-    assert row[1] == row[0]
+    # 迁移不得覆盖旧版本持续维护的空闲基准。
+    assert last_seen_at == datetime.fromisoformat("2026-01-05 00:00:00.000000")
 
     command.downgrade(config, "202610290001")
     engine = create_engine(f"sqlite:///{database_path}")

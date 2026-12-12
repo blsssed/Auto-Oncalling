@@ -255,6 +255,7 @@ async def _read_json(
             timeout=timeout_seconds,
             transport=transport,
             auth=auth,
+            follow_redirects=False,
         ) as client:
             response = await client.get(alerts_api)
             response.raise_for_status()

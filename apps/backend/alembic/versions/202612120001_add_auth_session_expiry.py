@@ -33,8 +33,8 @@ def upgrade() -> None:
         f"SET expires_at = datetime(created_at, '+{_BACKFILL_ABSOLUTE_DAYS} days') "
         "WHERE expires_at IS NULL"
     )
-    # 旧数据没有可比较的空闲基准，统一按创建时间回填，保证迁移结果确定。
-    op.execute("UPDATE auth_sessions SET last_seen_at = created_at")
+    # 不要回填 last_seen_at：旧版本一直维护该字段，覆盖会把活跃用户
+    # 的空闲基准重置为创建时间，导致升级后立即被判空闲过期。
     with op.batch_alter_table("auth_sessions") as batch_op:
         batch_op.alter_column(
             "expires_at",

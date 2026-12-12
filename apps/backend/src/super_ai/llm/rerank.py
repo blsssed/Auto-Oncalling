@@ -93,7 +93,10 @@ class QwenVlRerankModel:
                         timeout=self._timeout_seconds,
                     )
                 else:
-                    async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+                    async with httpx.AsyncClient(
+                        timeout=self._timeout_seconds,
+                        follow_redirects=False,
+                    ) as client:
                         response = await client.post(
                             self._endpoint,
                             headers=headers,

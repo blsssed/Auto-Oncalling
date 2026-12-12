@@ -268,7 +268,10 @@ class LocalMcpClient:
         connection: McpServerConnection,
         operation: Callable[[Any], Awaitable[Any]],
     ) -> Any:
-        async with httpx.AsyncClient(timeout=connection.timeout_seconds) as http_client:
+        async with httpx.AsyncClient(
+            timeout=connection.timeout_seconds,
+            follow_redirects=False,
+        ) as http_client:
             async with streamable_http_client(
                 connection.url,
                 http_client=http_client,

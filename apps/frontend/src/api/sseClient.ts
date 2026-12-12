@@ -69,7 +69,11 @@ export function createSseClient(options: SseClientOptions): SseClient {
           token: options.getAccessToken()
         })
       });
-    } catch {
+    } catch (error) {
+      // AbortSignal 不是网络故障：原样抛出，让重试循环立即退出。
+      if (isAbortError(error, init.signal)) {
+        throw error;
+      }
       // 与 HTTP client 一致：连接层失败给出可行动提示，而非通用兜底。
       throw new ApiClientError(networkUnavailableError(options.baseUrl), 0);
     }
@@ -94,18 +98,34 @@ export function createSseClient(options: SseClientOptions): SseClient {
       let lastEventId: string | null = null;
       let retries = 0;
       for (;;) {
+        if (isAborted(init.signal)) {
+          throw _abortError();
+        }
+        let receivedEvent = false;
         try {
           const body = await connect(path, init, lastEventId);
           for await (const event of readEvents(body, (id) => {
             lastEventId = id;
           })) {
+            receivedEvent = true;
             yield event;
+          }
+          // 有事件成功送达说明连接曾正常工作，重试计数清零；
+          // 只有「连上但一个事件都没有」才继续累积，避免正常重连耗尽额度。
+          if (receivedEvent) {
+            retries = 0;
           }
           // 诊断流在终态正常关闭，不应重连并重复回放；告警流可重新订阅。
           if (!retry || !retryOnEnd) {
             return;
           }
         } catch (error) {
+          if (receivedEvent) {
+            retries = 0;
+          }
+          if (isAbortError(error, init.signal)) {
+            throw error;
+          }
           if (!retry || isAuthRejection(error)) {
             if (isAuthRejection(error)) {
               notifySessionInvalidated();
@@ -117,6 +137,9 @@ export function createSseClient(options: SseClientOptions): SseClient {
           }
           retries += 1;
           await sleep(_retryDelay(initialRetryDelayMs, retries));
+          if (isAborted(init.signal)) {
+            throw _abortError();
+          }
           continue;
         }
         if (retries >= maxRetryAttempts) {
@@ -124,6 +147,9 @@ export function createSseClient(options: SseClientOptions): SseClient {
         }
         retries += 1;
         await sleep(_retryDelay(initialRetryDelayMs, retries));
+        if (isAborted(init.signal)) {
+          throw _abortError();
+        }
       }
     }
   };
@@ -133,8 +159,34 @@ function _retryDelay(initialDelayMs: number, retryNumber: number): number {
   return Math.min(initialDelayMs * 2 ** (retryNumber - 1), MAX_RETRY_DELAY_MS);
 }
 
+function isAborted(signal: AbortSignal | null | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+function _abortError(): Error {
+  const error = new Error("The SSE request was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function isAbortError(error: unknown, signal: AbortSignal | null | undefined): boolean {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "name" in error &&
+    (error as { readonly name?: unknown }).name === "AbortError"
+  ) {
+    return true;
+  }
+  // 有些 fetch 实现 abort 后抛出普通 TypeError；只要不是后端 API 错误，
+  // signal 已中止就按 abort 处理，避免误重试。
+  return !(error instanceof ApiClientError) && signal?.aborted === true;
+}
+
 function isAuthRejection(error: unknown): boolean {
-  return error instanceof ApiClientError && (error.status === 401 || error.status === 403);
+  // 只有 401（未认证 / 会话过期或吊销）才清理登录态；
+  // 403 是无权访问已登录资源，不应把用户踢下线。
+  return error instanceof ApiClientError && error.status === 401;
 }
 
 function isRetryable(error: unknown): boolean {

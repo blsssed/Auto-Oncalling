@@ -61,6 +61,8 @@ class McpConnectionService:
         records = await repository.list(owner_user_id=owner_user_id)
         if records:
             return records
+        # 与用户手工创建连接走同一套出站校验，默认 URL 也不能绕过。
+        await self._ensure_outbound(self._default_url)
         await repository.create(
             owner_user_id=owner_user_id,
             connection_id=f"mcp_{uuid4().hex}",

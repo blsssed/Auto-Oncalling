@@ -76,9 +76,9 @@ def load_outbound_policy(config_path: Path | str | None = None) -> OutboundPolic
     try:
         config = load_project_config(config_path)
     except ProjectConfigurationError as exc:
-        # 与认证设置一致：配置损坏时回退到更保守的默认策略，不阻断启动。
-        logger.warning("outbound policy unavailable; using allow-private: %s", exc)
-        return OutboundPolicy()
+        # 配置损坏时回退到更保守的策略：不允许回环/私网，不阻断启动。
+        logger.warning("outbound policy unavailable; using public-only: %s", exc)
+        return OutboundPolicy(mode=PUBLIC_ONLY)
     section = config.get("security")
     if section is None:
         return OutboundPolicy()

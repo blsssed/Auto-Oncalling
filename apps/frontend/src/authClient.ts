@@ -66,7 +66,7 @@ export function createAuthClient(options: CreateAuthClientOptions = {}): AuthCli
     });
     if (!response.ok) {
       const error = await parseApiError(response);
-      if (error.code === "AUTH_SESSION_EXPIRED") {
+      if (error.code === "AUTH_SESSION_EXPIRED" || error.code === "AUTH_SESSION_REVOKED") {
         notifySessionInvalidated();
       }
       throw new AuthClientError(error);
@@ -74,7 +74,10 @@ export function createAuthClient(options: CreateAuthClientOptions = {}): AuthCli
 
     const payload = (await response.json()) as ApiResponse<TData>;
     if (!payload.ok) {
-      if (payload.error.code === "AUTH_SESSION_EXPIRED") {
+      if (
+        payload.error.code === "AUTH_SESSION_EXPIRED" ||
+        payload.error.code === "AUTH_SESSION_REVOKED"
+      ) {
         notifySessionInvalidated();
       }
       throw new AuthClientError(payload.error);

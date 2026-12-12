@@ -58,36 +58,36 @@ describe("application transport", () => {
     });
   });
 
-  it("notifies session invalidation when the backend reports an expired session", async () => {
+  it("notifies session invalidation for expired and revoked sessions", async () => {
     const invalidated = vi.fn();
     const unsubscribe = onSessionInvalidated(invalidated);
-    const client = createApiClient({
-      baseUrl: "http://api.test",
-      fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            ok: false,
-            error: {
-              code: "AUTH_SESSION_EXPIRED",
-              category: "auth",
-              httpStatus: 401,
-              message: "The authentication session has expired."
-            },
-            meta: { requestId: "req_expired" }
-          }),
-          { status: 401, headers: { "Content-Type": "application/json" } }
-        )
-      ),
-      getAccessToken: () => "token_1"
-    });
+    const codes = ["AUTH_SESSION_EXPIRED", "AUTH_SESSION_REVOKED"] as const;
+    for (const code of codes) {
+      const client = createApiClient({
+        baseUrl: "http://api.test",
+        fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              ok: false,
+              error: {
+                code,
+                category: "auth",
+                httpStatus: 401,
+                message: "The authentication session is no longer valid."
+              },
+              meta: { requestId: "req_session" }
+            }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        ),
+        getAccessToken: () => "token_1"
+      });
 
-    try {
       await expect(client.request("/auth/me")).rejects.toMatchObject({ status: 401 });
-    } finally {
-      unsubscribe();
     }
+    unsubscribe();
 
-    expect(invalidated).toHaveBeenCalledTimes(1);
+    expect(invalidated).toHaveBeenCalledTimes(2);
   });
 
   it("explains the backend address when an SSE stream cannot connect", async () => {
@@ -297,6 +297,121 @@ describe("application transport", () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(invalidated).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry or notify logout after an AbortError", async () => {
+    const abortError = Object.assign(new Error("Aborted"), { name: "AbortError" });
+    const invalidated = vi.fn();
+    const unsubscribe = onSessionInvalidated(invalidated);
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(abortError);
+    const sse = createSseClient({
+      baseUrl: "http://api.test",
+      fetchImpl,
+      getAccessToken: () => "token_1",
+      sleep: async () => undefined
+    });
+
+    try {
+      await expect(async () => {
+        for await (const _event of sse.stream(
+          "/aiops/alerts/stream",
+          { method: "GET" },
+          { retry: true }
+        )) {
+          // 不应收到任何事件。
+        }
+      }).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      unsubscribe();
+    }
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(invalidated).not.toHaveBeenCalled();
+  });
+
+  it("does not retry 403 responses or clear the local session", async () => {
+    const invalidated = vi.fn();
+    const unsubscribe = onSessionInvalidated(invalidated);
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: "AUTH_FORBIDDEN",
+            category: "auth",
+            httpStatus: 403,
+            message: "You do not have permission to access this resource."
+          },
+          meta: { requestId: "req_403" }
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const sse = createSseClient({
+      baseUrl: "http://api.test",
+      fetchImpl,
+      getAccessToken: () => "token_1",
+      sleep: async () => undefined
+    });
+
+    try {
+      await expect(async () => {
+        for await (const _event of sse.stream(
+          "/aiops/alerts/stream",
+          { method: "GET" },
+          { retry: true }
+        )) {
+          // 不应收到任何事件。
+        }
+      }).rejects.toMatchObject({ status: 403 });
+    } finally {
+      unsubscribe();
+    }
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(invalidated).not.toHaveBeenCalled();
+  });
+
+  it("resets the retry budget after each successful reconnect with events", async () => {
+    const encoder = new TextEncoder();
+    let calls = 0;
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => {
+      calls += 1;
+      const id = `evt_${calls}`;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `data: {"id":"${id}","type":"alerts.snapshot","channel":"aiops","timestamp":"2026-07-10T00:00:00Z","items":[]}\n\n`
+            )
+          );
+          controller.close();
+        }
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    });
+    const sse = createSseClient({
+      baseUrl: "http://api.test",
+      fetchImpl,
+      getAccessToken: () => "token_1",
+      sleep: async () => undefined
+    });
+    const ids: string[] = [];
+
+    for await (const event of sse.stream(
+      "/aiops/alerts/stream",
+      { method: "GET" },
+      { retry: true, retryOnEnd: true }
+    )) {
+      ids.push(event.id);
+      if (ids.length === 7) {
+        break;
+      }
+    }
+
+    // 旧实现累计 5 次重连后会永久停止；成功送达事件后应重置计数。
+    expect(ids).toHaveLength(7);
+    expect(fetchImpl).toHaveBeenCalledTimes(7);
   });
 
   it("does not retry chat POST streams when the consumer opted out", async () => {

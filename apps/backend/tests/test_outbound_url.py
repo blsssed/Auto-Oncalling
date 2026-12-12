@@ -130,6 +130,9 @@ def test_load_outbound_policy_defaults_and_validation(tmp_path: Path) -> None:
     assert load_outbound_policy(tmp_path / "missing.json").mode == ALLOW_PRIVATE
 
     path = tmp_path / "project.json"
+    path.write_text("not valid json {", encoding="utf-8")
+    assert load_outbound_policy(path).mode == PUBLIC_ONLY
+
     path.write_text('{"security": {"outboundPolicy": "public-only"}}', encoding="utf-8")
     assert load_outbound_policy(path).mode == PUBLIC_ONLY
 

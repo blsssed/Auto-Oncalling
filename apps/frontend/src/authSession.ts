@@ -25,6 +25,10 @@ export function isSessionExpiredError(error: unknown): boolean {
     return false;
   }
   const detail = (error as { readonly error?: unknown }).error;
-  return detail !== null && typeof detail === "object" &&
-    "code" in detail && (detail as { readonly code?: unknown }).code === "AUTH_SESSION_EXPIRED";
+  if (detail === null || typeof detail !== "object" || !("code" in detail)) {
+    return false;
+  }
+  // 并发请求可能先撞上吊销、后撞上过期；两者都意味着需要重新登录。
+  const code = (detail as { readonly code?: unknown }).code;
+  return code === "AUTH_SESSION_EXPIRED" || code === "AUTH_SESSION_REVOKED";
 }

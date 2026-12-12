@@ -136,6 +136,7 @@ class HttpPromqlProvider:
                 timeout=self.timeout_seconds,
                 transport=self.transport,
                 auth=auth,
+                follow_redirects=False,
             ) as client:
                 response = await client.get(url, params=dict(params))
                 response.raise_for_status()
