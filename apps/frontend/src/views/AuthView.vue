@@ -63,7 +63,7 @@ async function submit(): Promise<void> {
         </label>
         <label>
           <span>密码</span>
-          <span class="auth-view__password"><input v-model="form.password" :autocomplete="isLogin ? 'current-password' : 'new-password'" minlength="8" :type="passwordVisible ? 'text' : 'password'" required /><button type="button" :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :title="passwordVisible ? '隐藏密码' : '显示密码'" @click="passwordVisible = !passwordVisible"><EyeOff v-if="passwordVisible" :size="17" aria-hidden="true" /><Eye v-else :size="17" aria-hidden="true" /></button></span>
+          <span class="auth-view__password"><input v-model="form.password" :autocomplete="isLogin ? 'current-password' : 'new-password'" :minlength="isLogin ? 1 : 12" :type="passwordVisible ? 'text' : 'password'" required /><button type="button" :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :title="passwordVisible ? '隐藏密码' : '显示密码'" @click="passwordVisible = !passwordVisible"><EyeOff v-if="passwordVisible" :size="17" aria-hidden="true" /><Eye v-else :size="17" aria-hidden="true" /></button></span>
         </label>
         <button class="auth-view__submit" type="submit" :disabled="auth.isLoading">
           <span>{{ auth.isLoading ? (isLogin ? "正在登录" : "正在创建") : submitLabel }}</span>

@@ -44,8 +44,8 @@ function submitNickname(): void {
 }
 
 function submitPassword(): void {
-  if (password.newPassword.length < 8) {
-    feedback.show("info", "新密码至少需要 8 个字符。");
+  if (password.newPassword.length < 12) {
+    feedback.show("info", "新密码至少需要 12 个字符。");
     return;
   }
   if (password.newPassword !== password.confirmPassword) {
@@ -99,12 +99,12 @@ function submitPassword(): void {
         <input v-model="password.currentPassword" type="password" autocomplete="current-password" required />
       </label>
       <label>
-        <span>新密码（至少 8 位）</span>
-        <input v-model="password.newPassword" type="password" autocomplete="new-password" minlength="8" required />
+        <span>新密码（至少 12 位）</span>
+        <input v-model="password.newPassword" type="password" autocomplete="new-password" minlength="12" required />
       </label>
       <label>
         <span>确认新密码</span>
-        <input v-model="password.confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
+        <input v-model="password.confirmPassword" type="password" autocomplete="new-password" minlength="12" required />
       </label>
       <p class="personal-info__hint">修改成功后会退出全部登录会话，需要用新密码重新登录。</p>
       <div class="personal-info__commands">
