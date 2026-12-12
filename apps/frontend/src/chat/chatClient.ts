@@ -104,6 +104,7 @@ export function createChatClient(options: CreateChatClientOptions = {}): ChatCli
     },
     deleteSkill: (skillId) =>
       api.request<DeleteChatSkillResponse>(`/chat/skills/${skillId}`, { method: "DELETE" }),
+    // 聊天 POST 流会重跑 Agent，禁止自动重连（SseStreamOptions.retry 保持默认关闭）。
     streamMessage: (sessionId, request) =>
       sse.stream(`/chat/sessions/${sessionId}/messages:stream`, {
         body: JSON.stringify(request),

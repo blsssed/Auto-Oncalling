@@ -1,6 +1,6 @@
 import type { ApiErrorCode, ApiErrorMessage, ApiResponse } from "@agent-py/api-contracts";
 
-import { notifySessionInvalidated } from "../authSession";
+import { isSessionExpiredError, notifySessionInvalidated } from "../authSession";
 
 export interface ApiClientOptions {
   readonly baseUrl: string;
@@ -48,7 +48,7 @@ export function createApiClient(options: ApiClientOptions): TypedApiClient {
       }
       const payload = await readResponseEnvelope<TData>(response);
       if (!payload.ok) {
-        if (payload.error.code === "AUTH_SESSION_EXPIRED") {
+        if (isSessionExpiredError(payload)) {
           notifySessionInvalidated();
         }
         throw new ApiClientError(payload.error, response.status);
