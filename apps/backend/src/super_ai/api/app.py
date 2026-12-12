@@ -62,8 +62,10 @@ from super_ai.alerts import (
     AlertProviderError,
     build_alertmanager_alert_provider,
 )
+from super_ai.api.sse import sse_response
 from super_ai.auth.repositories import AuthRepository, UserRecord
 from super_ai.auth.service import AuthError, AuthResult, AuthService
+from super_ai.auth.settings import load_auth_settings
 from super_ai.auth.sqlite import SQLiteAuthRepository
 from super_ai.chat import (
     ChatAgentRunner,
@@ -163,8 +165,10 @@ from super_ai.observability import (
     reset_request_id,
     set_request_id,
 )
+from super_ai.outbound_url import load_outbound_policy
 from super_ai.project_config import (
     ProjectConfigurationError,
+    inspect_config_file_permissions,
     project_config_section,
     required_int,
     required_str,
@@ -461,11 +465,18 @@ def create_app(
         engine = create_memory_engine(database_url, config_path=resolved_project_config_path)
         session_factory = create_memory_session_factory(engine)
     app.state.project_config_path = resolved_project_config_path
+    app.state.outbound_policy = load_outbound_policy(resolved_project_config_path)
+    # 权限问题只告警不阻断：本地首次运行可能还没有配置文件。
+    _warn_insecure_config_permissions(resolved_project_config_path)
     app.state.memory_engine = engine
     app.state.memory_session_factory = session_factory
     auth_repository = SQLiteAuthRepository(session_factory)
     app.state.auth_repository = auth_repository
-    app.state.auth_service = AuthService(auth_repository)
+    app.state.auth_settings = load_auth_settings(resolved_project_config_path)
+    app.state.auth_service = AuthService(
+        auth_repository,
+        settings=app.state.auth_settings,
+    )
     repositories = create_sqlite_memory_repositories(session_factory)
     app.state.memory_repositories = repositories
     app.state.vector_store = vector_store or build_default_milvus_vector_store(
@@ -598,6 +609,9 @@ def create_app(
                 "status": "ready" if is_valid and is_ready else "degraded",
                 "configuration": configuration,
                 "dependencies": dependencies,
+                "permissionWarnings": _config_permission_warnings(
+                    request.app.state.project_config_path
+                ),
             },
             status_code=200 if is_valid and is_ready else 503,
         )
@@ -667,8 +681,13 @@ def create_app(
     @app.post("/auth/login")
     async def login(request: Request, body: LoginRequest) -> object:
         service = _auth_service(request)
+        client_ip = request.client.host if request.client is not None else None
         try:
-            result = await service.login(email=body.email, password=body.password)
+            result = await service.login(
+                email=body.email,
+                password=body.password,
+                client_ip=client_ip,
+            )
         except AuthError as exc:
             raise _api_error(exc) from exc
         return success_response(request, _auth_result_payload(result))
@@ -1714,11 +1733,7 @@ def create_app(
             ):
                 yield encode_sse(event)
 
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
+        return sse_response(event_stream())
 
     @app.post("/chat/sessions/{session_id}/messages:clear")
     async def clear_chat_messages(
@@ -1843,10 +1858,8 @@ def create_app(
                 request.app, owner_user_id=user.id
             )
 
-        return StreamingResponse(
-            alert_snapshot_stream(repository, diagnosis_loader=load_diagnosis_entries),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
+        return sse_response(
+            alert_snapshot_stream(repository, diagnosis_loader=load_diagnosis_entries)
         )
 
     @app.get("/aiops/diagnostics")
@@ -1988,9 +2001,16 @@ def create_app(
         # 确保 worker 已在运行，客户端才开始等待事件。
         await _background_job_runtime(request).start()
 
+        last_event_id = request.headers.get("last-event-id")
+
         async def event_stream() -> AsyncIterator[str]:
-            # 从 sequence 0 回放持久化事件，断线重连也能补齐历史。
-            sequence = 0
+            # 优先从 Last-Event-ID 对应的 sequence 之后回放；缺失时从头开始。
+            sequence = await _diagnostic_replay_sequence(
+                repository,
+                owner_user_id=user.id,
+                job_id=job.id,
+                last_event_id=last_event_id,
+            )
             error_emitted = False
             while True:
                 events = await repository.list_events(
@@ -2012,11 +2032,7 @@ def create_app(
                     return
                 await asyncio.sleep(0.1)
 
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
+        return sse_response(event_stream())
 
     @app.post("/aiops/diagnostics/{diagnostic_id}:save-to-knowledge")
     async def save_aiops_diagnostic_case(
@@ -2118,6 +2134,7 @@ def _mcp_connection_service(request: Request) -> McpConnectionService:
         default_url=required_str(config, "clsSseUrl"),
         default_timeout_seconds=required_int(config, "timeoutSeconds"),
         default_retries=required_int(config, "retries"),
+        outbound_policy=request.app.state.outbound_policy,
     )
 
 
@@ -2131,7 +2148,11 @@ def _prometheus_source_service(request: Request) -> PrometheusSourceService:
         seed_base_url = required_str(config, "baseUrl")
     except ProjectConfigurationError:
         seed_base_url = None
-    return PrometheusSourceService(_memory_repositories(request), seed_base_url=seed_base_url)
+    return PrometheusSourceService(
+        _memory_repositories(request),
+        seed_base_url=seed_base_url,
+        outbound_policy=request.app.state.outbound_policy,
+    )
 
 
 async def _schedule_index_task(request: Request, *, owner_user_id: str, task_id: str) -> None:
@@ -2535,6 +2556,30 @@ def _background_job_error_event() -> dict[str, object]:
     }
 
 
+async def _diagnostic_replay_sequence(
+    repository: BackgroundJobRepository,
+    *,
+    owner_user_id: str,
+    job_id: str,
+    last_event_id: str | None,
+) -> int:
+    """把 Last-Event-ID（共享事件 id）映射为持久化事件的 sequence。
+
+    事件 id 与 sequence 不是同一个值；找不到时从头回放，宁可重复也不漏事件。
+    """
+    if not last_event_id:
+        return 0
+    events = await repository.list_events(
+        owner_user_id=owner_user_id,
+        job_id=job_id,
+        after_sequence=0,
+    )
+    for event in events:
+        if event.payload.get("id") == last_event_id:
+            return event.sequence
+    return 0
+
+
 def _user_feedback_payload(record: UserFeedbackRecord) -> dict[str, object]:
     return {
         "id": record.id,
@@ -2794,6 +2839,32 @@ def _configuration_check_payload(request: Request) -> dict[str, dict[str, object
             }
         )
     return configuration
+
+
+def _config_permission_warnings(
+    config_path: str | Path | None,
+) -> list[dict[str, object]]:
+    """返回过宽的配置文件权限；文件缺失或读取失败时静默跳过。"""
+    return [
+        {
+            "file": finding.file,
+            "groupReadable": finding.group_readable,
+            "worldReadable": finding.world_readable,
+        }
+        for finding in inspect_config_file_permissions(config_path)
+        if not finding.ok
+    ]
+
+
+def _warn_insecure_config_permissions(config_path: str | Path | None) -> None:
+    # 日志只记录文件名与权限位，不读取、不输出任何配置内容或密钥。
+    for warning in _config_permission_warnings(config_path):
+        logger.warning(
+            "config.permissions.too_open file=%s groupReadable=%s worldReadable=%s",
+            warning["file"],
+            warning["groupReadable"],
+            warning["worldReadable"],
+        )
 
 
 def _elapsed_ms(started_at: float) -> float:

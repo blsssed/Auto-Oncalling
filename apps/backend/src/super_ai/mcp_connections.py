@@ -17,6 +17,7 @@ from super_ai.memory.repositories import (
     McpConnectionRepository,
     MemoryRepositories,
 )
+from super_ai.outbound_url import OutboundPolicy, OutboundUrlError, validate_outbound_url
 
 SUPPORTED_MCP_TRANSPORTS = {"sse", "streamable_http"}
 
@@ -47,17 +48,21 @@ class McpConnectionService:
         default_url: str,
         default_timeout_seconds: int,
         default_retries: int,
+        outbound_policy: OutboundPolicy | None = None,
     ) -> None:
         self._repositories = repositories
         self._default_url = default_url
         self._default_timeout_seconds = default_timeout_seconds
         self._default_retries = default_retries
+        self._outbound_policy = outbound_policy or OutboundPolicy()
 
     async def list(self, *, owner_user_id: str) -> list[McpConnectionRecord]:
         repository = self._repository()
         records = await repository.list(owner_user_id=owner_user_id)
         if records:
             return records
+        # 与用户手工创建连接走同一套出站校验，默认 URL 也不能绕过。
+        await self._ensure_outbound(self._default_url)
         await repository.create(
             owner_user_id=owner_user_id,
             connection_id=f"mcp_{uuid4().hex}",
@@ -82,6 +87,7 @@ class McpConnectionService:
         retries: int,
     ) -> McpConnectionRecord:
         values = _validated_connection(name, transport, url, timeout_seconds, retries)
+        await self._ensure_outbound(values.url)
         return await self._repository().create(
             owner_user_id=owner_user_id,
             connection_id=f"mcp_{uuid4().hex}",
@@ -106,6 +112,7 @@ class McpConnectionService:
         retries: int,
     ) -> McpConnectionRecord:
         values = _validated_connection(name, transport, url, timeout_seconds, retries)
+        await self._ensure_outbound(values.url)
         record = await self._repository().update(
             owner_user_id=owner_user_id,
             connection_id=connection_id,
@@ -136,6 +143,7 @@ class McpConnectionService:
         )
         if record is None:
             raise McpConnectionError("AUTH_FORBIDDEN", "MCP connection is not accessible.")
+        await self._ensure_outbound(record.url)
         client = _client_from_records([record])
         tools: list[McpToolDefinition] = []
         error: str | None = None
@@ -157,12 +165,26 @@ class McpConnectionService:
     async def client_for_user(self, *, owner_user_id: str) -> LocalMcpClient:
         records = await self._repository().list(owner_user_id=owner_user_id)
         if not records:
+            await self._ensure_outbound(self._default_url)
             return LocalMcpClient(
                 self._default_url,
                 timeout_seconds=self._default_timeout_seconds,
                 retries=self._default_retries,
             )
-        return _client_from_records([record for record in records if record.enabled])
+        enabled = [record for record in records if record.enabled]
+        # 真正调用 MCP 前再次校验，防止保存后 DNS 变更绕过创建时的检查。
+        for record in enabled:
+            await self._ensure_outbound(record.url)
+        return _client_from_records(enabled)
+
+    async def _ensure_outbound(self, url: str) -> None:
+        try:
+            await validate_outbound_url(url, policy=self._outbound_policy)
+        except OutboundUrlError as exc:
+            raise McpConnectionError(
+                "VALIDATION_INVALID_ARGUMENT",
+                "MCP URL 不被允许。",
+            ) from exc
 
     def _repository(self) -> McpConnectionRepository:
         repository = self._repositories.mcp_connections

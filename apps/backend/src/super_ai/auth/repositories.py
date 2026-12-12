@@ -24,6 +24,7 @@ class AuthSessionRecord:
     token_hash: str
     created_at: datetime
     last_seen_at: datetime
+    expires_at: datetime
     revoked_at: datetime | None
 
 
@@ -81,8 +82,9 @@ class AuthRepository(Protocol):
         user_id: str,
         token_hash: str,
         created_at: datetime,
+        expires_at: datetime,
     ) -> AuthSessionRecord:
-        """Create an auth session."""
+        """Create an auth session with an absolute expiry."""
         ...
 
     async def find_session_by_token_hash(self, token_hash: str) -> AuthSessionRecord | None:

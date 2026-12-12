@@ -226,6 +226,10 @@ export const OPENAPI_CONTRACT = {
             description: API_ERROR_CODES.AUTH_INVALID_CREDENTIALS.message,
             content: jsonContent("#/components/schemas/ApiErrorResponse")
           },
+          "429": {
+            description: API_ERROR_CODES.AUTH_LOGIN_RATE_LIMITED.message,
+            content: jsonContent("#/components/schemas/ApiErrorResponse")
+          },
           ...errorResponses
         }
       }

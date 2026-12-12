@@ -62,7 +62,17 @@ export function createAiopsClient(options: CreateAiopsClientOptions = {}): Aiops
         method: "POST"
       }),
     streamActiveAlerts: (init) =>
-      sse.stream("/aiops/alerts/stream", init?.signal === undefined ? { method: "GET" } : { method: "GET", signal: init.signal }),
-    streamDiagnostic: (diagnosticId) => sse.stream(`/aiops/diagnostics/${diagnosticId}:stream`, { method: "POST" })
+      sse.stream(
+        "/aiops/alerts/stream",
+        init?.signal === undefined ? { method: "GET" } : { method: "GET", signal: init.signal },
+        { retry: true, retryOnEnd: true }
+      ),
+    // 诊断流虽是 POST，但只回放持久化事件，不重跑 Agent；可按 Last-Event-ID 安全续传。
+    streamDiagnostic: (diagnosticId) =>
+      sse.stream(
+        `/aiops/diagnostics/${diagnosticId}:stream`,
+        { method: "POST" },
+        { retry: true }
+      )
   };
 }

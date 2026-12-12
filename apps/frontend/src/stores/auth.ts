@@ -39,6 +39,14 @@ export const useAuthStore = defineStore("auth", () => {
     errorMessage.value = null;
   }
 
+  function clearSession(): void {
+    storage().removeItem(AUTH_TOKEN_STORAGE_KEY);
+    user.value = null;
+    useChatStore().reset();
+    useKnowledgeStore().reset();
+    useAiopsStore().reset();
+  }
+
   function recordError(error: unknown): void {
     const message = toUserFacingError(error);
     errorMessage.value = message;
@@ -59,6 +67,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   return {
+    clearSession,
     errorMessage,
     isAuthenticated,
     isInitialized,
@@ -76,11 +85,7 @@ export const useAuthStore = defineStore("auth", () => {
       await run(async () => {
         user.value = await client.currentUser();
       }).catch(() => {
-        storage().removeItem(AUTH_TOKEN_STORAGE_KEY);
-        user.value = null;
-        useChatStore().reset();
-        useKnowledgeStore().reset();
-        useAiopsStore().reset();
+        clearSession();
       });
       isInitialized.value = true;
     },
@@ -93,11 +98,7 @@ export const useAuthStore = defineStore("auth", () => {
         try {
           await client.logout();
         } finally {
-          storage().removeItem(AUTH_TOKEN_STORAGE_KEY);
-          user.value = null;
-          useChatStore().reset();
-          useKnowledgeStore().reset();
-          useAiopsStore().reset();
+          clearSession();
         }
       }),
     register: (request: RegisterRequest): Promise<void> =>
@@ -112,11 +113,7 @@ export const useAuthStore = defineStore("auth", () => {
       run(async () => {
         await client.changePassword(request);
         // 后端会吊销该用户全部会话（含当前），本地同步清空并引导重新登录。
-        storage().removeItem(AUTH_TOKEN_STORAGE_KEY);
-        user.value = null;
-        useChatStore().reset();
-        useKnowledgeStore().reset();
-        useAiopsStore().reset();
+        clearSession();
       })
   };
 });

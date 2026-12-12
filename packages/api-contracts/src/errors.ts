@@ -27,10 +27,20 @@ export const API_ERROR_CODES = {
     httpStatus: 401,
     message: "Invalid credentials."
   },
+  AUTH_LOGIN_RATE_LIMITED: {
+    category: "auth",
+    httpStatus: 429,
+    message: "登录尝试过于频繁，请稍后再试。"
+  },
   AUTH_PASSWORD_MISMATCH: {
     category: "auth",
     httpStatus: 401,
     message: "The current password does not match."
+  },
+  AUTH_SESSION_EXPIRED: {
+    category: "auth",
+    httpStatus: 401,
+    message: "登录已过期，请重新登录。"
   },
   AUTH_FORBIDDEN: {
     category: "auth",

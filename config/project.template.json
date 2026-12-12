@@ -8,6 +8,19 @@
     "port": 8000,
     "memoryDatabaseUrl": "sqlite+aiosqlite:///./var/memory.sqlite3"
   },
+  "auth": {
+    "session": {
+      "absoluteDays": 30,
+      "idleDays": 7
+    },
+    "loginRateLimit": {
+      "maxFailures": 5,
+      "windowSeconds": 900
+    }
+  },
+  "security": {
+    "outboundPolicy": "allow-private"
+  },
   "frontend": {
     "title": "Auto Oncall",
     "apiBaseUrl": "http://127.0.0.1:8000",

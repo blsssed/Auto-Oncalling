@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import update
 
 from super_ai.api.app import create_app
+from super_ai.memory.models import AuthSessionModel
 
 
 @pytest.mark.asyncio
@@ -195,6 +199,75 @@ async def test_protected_resources_are_scoped_to_current_user(
         assert user_b_chat_read.json()["error"]["code"] == "AUTH_FORBIDDEN"
         assert user_b_diagnostic_read.status_code == 403
         assert user_b_diagnostic_read.json()["error"]["code"] == "AUTH_FORBIDDEN"
+
+
+@pytest.mark.asyncio
+async def test_login_rate_limit_returns_429_without_logging_plaintext_email(
+    migrated_database_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="super_ai.auth.service")
+    app = create_app(database_url=migrated_database_url)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        await client.post(
+            "/auth/register",
+            json={
+                "email": "rate-limit@example.com",
+                "displayName": "Rate Limit",
+                "password": "correct horse battery staple",
+            },
+        )
+        for _ in range(5):
+            invalid = await client.post(
+                "/auth/login",
+                json={"email": "rate-limit@example.com", "password": "wrong password"},
+            )
+            assert invalid.status_code == 401
+        limited = await client.post(
+            "/auth/login",
+            json={
+                "email": "rate-limit@example.com",
+                "password": "correct horse battery staple",
+            },
+        )
+
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "AUTH_LOGIN_RATE_LIMITED"
+    assert "rate-limit@example.com" not in caplog.text
+    assert "emailHash" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_expired_session_returns_dedicated_error_code(migrated_database_url: str) -> None:
+    app = create_app(database_url=migrated_database_url)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        token = (
+            await client.post(
+                "/auth/register",
+                json={
+                    "email": "expired@example.com",
+                    "displayName": "Expired",
+                    "password": "correct horse battery staple",
+                },
+            )
+        ).json()["data"]["accessToken"]
+        async with app.state.memory_session_factory() as session:
+            await session.execute(
+                update(AuthSessionModel).values(
+                    expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+                )
+            )
+            await session.commit()
+
+        expired = await client.get("/auth/me", headers=_auth_headers(token))
+        revoked = await client.get("/auth/me", headers=_auth_headers(token))
+
+    assert expired.status_code == 401
+    assert expired.json()["error"]["code"] == "AUTH_SESSION_EXPIRED"
+    assert revoked.status_code == 401
+    assert revoked.json()["error"]["code"] == "AUTH_SESSION_REVOKED"
 
 
 def _auth_headers(token: str) -> dict[str, str]:

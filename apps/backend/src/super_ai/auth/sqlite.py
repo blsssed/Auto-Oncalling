@@ -107,6 +107,7 @@ class SQLiteAuthRepository:
         user_id: str,
         token_hash: str,
         created_at: datetime,
+        expires_at: datetime,
     ) -> AuthSessionRecord:
         row = AuthSessionModel(
             id=session_id,
@@ -114,6 +115,7 @@ class SQLiteAuthRepository:
             token_hash=token_hash,
             created_at=created_at,
             last_seen_at=created_at,
+            expires_at=expires_at,
             revoked_at=None,
         )
         async with self._session_factory() as session:
@@ -169,6 +171,7 @@ def _session_record(row: AuthSessionModel) -> AuthSessionRecord:
         token_hash=row.token_hash,
         created_at=_ensure_utc(row.created_at),
         last_seen_at=_ensure_utc(row.last_seen_at),
+        expires_at=_ensure_utc(row.expires_at),
         revoked_at=_ensure_utc_optional(row.revoked_at),
     )
 

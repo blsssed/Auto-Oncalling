@@ -11,6 +11,7 @@ import type {
   UpdateProfileRequest
 } from "@agent-py/api-contracts";
 
+import { notifySessionInvalidated } from "./authSession";
 import { API_BASE_URL } from "./config";
 
 export const AUTH_TOKEN_STORAGE_KEY = "super-ai.auth-token";
@@ -64,11 +65,21 @@ export function createAuthClient(options: CreateAuthClientOptions = {}): AuthCli
       headers
     });
     if (!response.ok) {
-      throw new AuthClientError(await parseApiError(response));
+      const error = await parseApiError(response);
+      if (error.code === "AUTH_SESSION_EXPIRED" || error.code === "AUTH_SESSION_REVOKED") {
+        notifySessionInvalidated();
+      }
+      throw new AuthClientError(error);
     }
 
     const payload = (await response.json()) as ApiResponse<TData>;
     if (!payload.ok) {
+      if (
+        payload.error.code === "AUTH_SESSION_EXPIRED" ||
+        payload.error.code === "AUTH_SESSION_REVOKED"
+      ) {
+        notifySessionInvalidated();
+      }
       throw new AuthClientError(payload.error);
     }
     if (optionsForRequest.persistToken) {

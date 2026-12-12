@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -15,6 +16,43 @@ DEFAULT_USER_PROJECT_CONFIG_PATH = (
 
 class ProjectConfigurationError(RuntimeError):
     """Raised when repository configuration cannot be loaded."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigPermissionFinding:
+    """本地配置文件权限检查结果；只暴露文件名，不读取内容。"""
+
+    file: str
+    group_readable: bool
+    world_readable: bool
+
+    @property
+    def ok(self) -> bool:
+        return not self.group_readable and not self.world_readable
+
+
+def inspect_config_file_permissions(
+    config_path: Path | str | None = None,
+    *,
+    user_config_path: Path | str | None = None,
+) -> list[ConfigPermissionFinding]:
+    """检查项目配置是否被 group/world 读取；缺失文件跳过。"""
+    base_path = Path(config_path) if config_path is not None else DEFAULT_PROJECT_CONFIG_PATH
+    paths = [base_path, _default_user_config_path(base_path, user_config_path)]
+    findings: list[ConfigPermissionFinding] = []
+    for path in paths:
+        try:
+            mode = path.stat().st_mode
+        except OSError:
+            continue
+        findings.append(
+            ConfigPermissionFinding(
+                file=path.name,
+                group_readable=bool(mode & 0o040),
+                world_readable=bool(mode & 0o004),
+            )
+        )
+    return findings
 
 
 def load_project_config(

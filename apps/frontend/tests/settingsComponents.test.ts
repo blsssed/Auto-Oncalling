@@ -149,7 +149,7 @@ describe("profile center views", () => {
     await passwordForm.trigger("submit");
     await flushPromises();
 
-    expect(useFeedbackStore().current?.message).toContain("8");
+    expect(useFeedbackStore().current?.message).toContain("12");
   });
 
   it("renders the profile menu with all three entries", () => {
