@@ -25,7 +25,7 @@ export interface AiopsClient {
   listDiagnostics(): Promise<AiopsDiagnosticHistoryResponse>;
   saveDiagnosticCase(diagnosticId: string, confirmation: ConfirmAiopsDiagnosticCaseRequest): Promise<SaveAiopsDiagnosticCaseResponse>;
   streamActiveAlerts?(init?: { readonly signal?: AbortSignal }): AsyncIterable<SseEvent>;
-  streamDiagnostic(diagnosticId: string): AsyncIterable<SseEvent>;
+  streamDiagnostic(diagnosticId: string, init?: { readonly signal?: AbortSignal }): AsyncIterable<SseEvent>;
 }
 
 export interface CreateAiopsClientOptions {
@@ -68,10 +68,10 @@ export function createAiopsClient(options: CreateAiopsClientOptions = {}): Aiops
         { retry: true, retryOnEnd: true }
       ),
     // 诊断流虽是 POST，但只回放持久化事件，不重跑 Agent；可按 Last-Event-ID 安全续传。
-    streamDiagnostic: (diagnosticId) =>
+    streamDiagnostic: (diagnosticId, init) =>
       sse.stream(
         `/aiops/diagnostics/${diagnosticId}:stream`,
-        { method: "POST" },
+        { method: "POST", ...init },
         { retry: true }
       )
   };

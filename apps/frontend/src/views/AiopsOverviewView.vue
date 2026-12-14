@@ -45,8 +45,11 @@ function refreshAlerts(): void {
   run(aiops.refreshActiveAlerts);
 }
 
-function diagnoseAlert(alert: ActiveAlert): void {
-  run(() => aiops.diagnoseAlert(alert).then(() => router.push("/aiops")));
+async function diagnoseAlert(alert: ActiveAlert): Promise<void> {
+  const origin = router.currentRoute.value;
+  if (await aiops.diagnoseAlert(alert) && router.currentRoute.value === origin) {
+    await router.push("/aiops");
+  }
 }
 
 function openDiagnostic(diagnosticId: string): void {
@@ -115,6 +118,7 @@ function openCaseDocument(documentId: string): void {
           </div>
           <ActiveAlertList
             :alerts="recentAlerts"
+            :diagnosis-busy="aiops.isRunning"
             :error-message="aiops.alertsErrorMessage"
             :is-loading="aiops.alertsLoading"
             @diagnose="diagnoseAlert"

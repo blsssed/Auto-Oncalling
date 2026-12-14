@@ -152,6 +152,36 @@ describe("AIOps store", () => {
     expect(store.evidenceChain?.evidence[0]?.summary).toContain("Latency spike");
   });
 
+  it("stops playback on reset and ignores late events without cancelling the durable job", async () => {
+    const client = fakeClient();
+    const getEvidenceChain = vi.fn(client.getEvidenceChain);
+    const cancelBackgroundJob = vi.fn();
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const streamDiagnostic = vi.fn<AiopsClient["streamDiagnostic"]>(async function* () {
+      yield events[0]!;
+      await waiting;
+      yield events[3]!;
+    });
+    setAiopsClientFactoryForTests(() => ({ ...client, getEvidenceChain, streamDiagnostic, cancelBackgroundJob }));
+    setActivePinia(createPinia());
+    const store = useAiopsStore();
+    const running = store.runDiagnostic("Inspect logs");
+    await vi.waitFor(() => expect(store.liveEvents).toHaveLength(1));
+
+    store.reset();
+    expect(streamDiagnostic.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    release();
+    await running;
+
+    expect(cancelBackgroundJob).not.toHaveBeenCalled();
+    expect(getEvidenceChain).not.toHaveBeenCalled();
+    expect(store.liveEvents).toEqual([]);
+    expect(store.activeTask).toBeNull();
+    expect(store.errorMessage).toBeNull();
+    expect(store.isRunning).toBe(false);
+  });
+
   it("applies streamed active-alert snapshots to the alert list", async () => {
     const alert: ActiveAlert = {
       id: "fingerprint-1",

@@ -5,6 +5,23 @@ import { createAppRouter } from "../src/router";
 import { useFeedbackStore } from "../src/stores/feedback";
 
 describe("application shell router", () => {
+  it("keeps the offline demo public and defers loading charts until the metrics route is entered", async () => {
+    const initialize = vi.fn().mockResolvedValue(undefined);
+    const router = createAppRouter({ initialize, isAuthenticated: () => true });
+    await router.push("/demo");
+    expect(router.currentRoute.value.name).toBe("demo");
+    expect(initialize).not.toHaveBeenCalled();
+
+    await router.push("/");
+    expect(router.currentRoute.value.path).toBe("/aiops");
+    const metrics = router.resolve("/monitor/metrics").matched.at(-1);
+    expect(metrics?.components?.default).toBeTypeOf("function");
+    await router.push("/monitor/metrics?source=local");
+    expect(router.currentRoute.value.query.source).toBe("local");
+    expect(metrics?.components?.default).toBeTypeOf("object");
+    expect(initialize).toHaveBeenCalledTimes(1);
+  });
+
   it("redirects anonymous visitors to sign in and preserves the target route", async () => {
     const router = createAppRouter({
       initialize: vi.fn().mockResolvedValue(undefined),

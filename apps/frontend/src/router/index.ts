@@ -7,23 +7,8 @@ import {
 
 import AiopsWorkspaceLayout from "../layouts/AiopsWorkspaceLayout.vue";
 import WorkspaceLayout from "../layouts/WorkspaceLayout.vue";
-import DemoView from "../views/DemoView.vue";
 import AuthView from "../views/AuthView.vue";
-import AiopsAlertsView from "../views/AiopsAlertsView.vue";
-import AiopsCasesView from "../views/AiopsCasesView.vue";
-import AiopsHistoryView from "../views/AiopsHistoryView.vue";
-import AiopsOverviewView from "../views/AiopsOverviewView.vue";
 import AiopsView from "../views/AiopsView.vue";
-import ChatView from "../views/ChatView.vue";
-import KnowledgeView from "../views/KnowledgeView.vue";
-import McpView from "../views/McpView.vue";
-import MetricsExplorerView from "../views/MetricsExplorerView.vue";
-import ModelConfigView from "../views/ModelConfigView.vue";
-import PersonalInfoView from "../views/PersonalInfoView.vue";
-import ProfileAboutView from "../views/ProfileAboutView.vue";
-import ProfileView from "../views/ProfileView.vue";
-import PrometheusSourcesView from "../views/PrometheusSourcesView.vue";
-import WorkspacePlaceholderView from "../views/WorkspacePlaceholderView.vue";
 
 export interface AuthRouteAccess {
   initialize(): Promise<void>;
@@ -34,7 +19,7 @@ export function createAppRouter(auth: AuthRouteAccess): Router {
   const router = createRouter({
     history: typeof window === "undefined" ? createMemoryHistory() : createWebHistory(),
     routes: [
-      { path: "/demo", name: "demo", component: DemoView, meta: { offlineDemo: true } },
+      { path: "/demo", name: "demo", component: () => import("../views/DemoView.vue"), meta: { offlineDemo: true } },
       { path: "/", redirect: "/aiops" },
       {
         path: "/login",
@@ -58,13 +43,13 @@ export function createAppRouter(auth: AuthRouteAccess): Router {
           {
             path: "chat",
             name: "chat",
-            component: ChatView,
+            component: () => import("../views/ChatView.vue"),
             meta: { title: "对话" }
           },
           {
             path: "knowledge",
             name: "knowledge",
-            component: KnowledgeView,
+            component: () => import("../views/KnowledgeView.vue"),
             meta: { title: "知识库" }
           },
           {
@@ -81,25 +66,25 @@ export function createAppRouter(auth: AuthRouteAccess): Router {
               {
                 path: "overview",
                 name: "aiops-overview",
-                component: AiopsOverviewView,
+                component: () => import("../views/AiopsOverviewView.vue"),
                 meta: { title: "总览" }
               },
               {
                 path: "alerts",
                 name: "aiops-alerts",
-                component: AiopsAlertsView,
+                component: () => import("../views/AiopsAlertsView.vue"),
                 meta: { title: "告警中心" }
               },
               {
                 path: "cases",
                 name: "aiops-cases",
-                component: AiopsCasesView,
+                component: () => import("../views/AiopsCasesView.vue"),
                 meta: { title: "案例库" }
               },
               {
                 path: "history",
                 name: "aiops-history",
-                component: AiopsHistoryView,
+                component: () => import("../views/AiopsHistoryView.vue"),
                 meta: { title: "历史记录" }
               }
             ]
@@ -107,42 +92,42 @@ export function createAppRouter(auth: AuthRouteAccess): Router {
           {
             path: "monitor/metrics",
             name: "monitor-metrics",
-            component: MetricsExplorerView,
+            component: () => import("../views/MetricsExplorerView.vue"),
             meta: { title: "Prometheus 指标监控" }
           },
           {
             path: "monitor/sources",
             name: "monitor-sources",
-            component: PrometheusSourcesView,
+            component: () => import("../views/PrometheusSourcesView.vue"),
             meta: { title: "数据源管理" }
           },
           {
             path: "mcp",
             name: "mcp",
-            component: McpView,
+            component: () => import("../views/McpView.vue"),
             meta: { title: "工具连接（MCP）" }
           },
           {
             path: "profile",
-            component: ProfileView,
+            component: () => import("../views/ProfileView.vue"),
             redirect: "/profile/model",
             children: [
               {
                 path: "model",
                 name: "profile-model",
-                component: ModelConfigView,
+                component: () => import("../views/ModelConfigView.vue"),
                 meta: { title: "模型配置" }
               },
               {
                 path: "info",
                 name: "profile-info",
-                component: PersonalInfoView,
+                component: () => import("../views/PersonalInfoView.vue"),
                 meta: { title: "个人信息" }
               },
               {
                 path: "about",
                 name: "profile-about",
-                component: ProfileAboutView,
+                component: () => import("../views/ProfileAboutView.vue"),
                 meta: { title: "关于" }
               }
             ]

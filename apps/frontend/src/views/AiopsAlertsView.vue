@@ -2,6 +2,8 @@
 import { onMounted } from "vue";
 import { useRouter } from "vue-router";
 
+import type { ActiveAlert } from "@agent-py/api-contracts";
+
 import ActiveAlertList from "../components/ActiveAlertList.vue";
 import AppErrorState from "../components/AppErrorState.vue";
 import AppLoadingState from "../components/AppLoadingState.vue";
@@ -15,11 +17,11 @@ onMounted(() => {
   aiops.subscribeActiveAlerts();
 });
 
-function diagnoseAlert(alert: Parameters<typeof aiops.diagnoseAlert>[0]): void {
-  void aiops
-    .diagnoseAlert(alert)
-    .then(() => router.push("/aiops"))
-    .catch(() => undefined);
+async function diagnoseAlert(alert: ActiveAlert): Promise<void> {
+  const origin = router.currentRoute.value;
+  if (await aiops.diagnoseAlert(alert) && router.currentRoute.value === origin) {
+    await router.push("/aiops");
+  }
 }
 
 function refresh(): void {
@@ -34,6 +36,7 @@ function refresh(): void {
     <div v-else class="aiops-sub-view__body">
       <ActiveAlertList
         :alerts="aiops.activeAlerts"
+        :diagnosis-busy="aiops.isRunning"
         :error-message="aiops.alertsErrorMessage"
         :is-loading="aiops.alertsLoading"
         @diagnose="diagnoseAlert"
