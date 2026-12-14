@@ -1,32 +1,41 @@
 <script setup lang="ts">
-import { AlertTriangle, RefreshCw, Stethoscope } from "lucide-vue-next";
-
+import { RefreshCw } from "lucide-vue-next";
 import type { ActiveAlert } from "@agent-py/api-contracts";
 
+import { describeAsyncStatus } from "../ui/asyncStatus";
 import AppEmptyState from "./AppEmptyState.vue";
 import AppErrorState from "./AppErrorState.vue";
 import AppLoadingState from "./AppLoadingState.vue";
-import AsyncStatusBadge from "./AsyncStatusBadge.vue";
 
 const emit = defineEmits<{ diagnose: [alert: ActiveAlert]; refresh: [] }>();
 defineProps<{
   readonly alerts: readonly ActiveAlert[];
   readonly errorMessage: string | null;
   readonly isLoading: boolean;
+  readonly diagnosisBusy?: boolean;
 }>();
 
+const startFormatter = new Intl.DateTimeFormat("zh-CN", {
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit"
+});
+
 function formatStart(value: string): string {
-  if (value.length === 0) return "未提供开始时间";
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(new Date(value));
+  const start = new Date(value);
+  return Number.isNaN(start.getTime()) ? "时间未知" : startFormatter.format(start);
 }
 
 function alertStatus(status: string): string {
-  return status.toLowerCase() === "active" ? "active" : status;
+  switch (status.toLowerCase()) {
+    case "active":
+    case "firing": return "告警中";
+    case "pending": return "等待中";
+    case "suppressed": return "已抑制";
+    case "unprocessed": return "未处理";
+    default: return status || "未知";
+  }
 }
 
 function isDiagnosing(alert: ActiveAlert): boolean {
@@ -37,57 +46,112 @@ function isDiagnosing(alert: ActiveAlert): boolean {
 <template>
   <section class="active-alert-list" aria-label="活跃外部告警">
     <header>
-      <div><p>活跃告警</p><h2>外部告警订阅</h2></div>
-      <button :disabled="isLoading" type="button" aria-label="刷新活跃告警" title="刷新活跃告警" @click="emit('refresh')"><RefreshCw :class="{ 'active-alert-list__refreshing': isLoading }" :size="16" aria-hidden="true" /></button>
+      <h2>活跃告警 <span v-if="!isLoading && errorMessage === null">{{ alerts.length }} 条</span></h2>
+      <button :disabled="isLoading" type="button" aria-label="刷新活跃告警" @click="emit('refresh')">
+        <RefreshCw :size="14" aria-hidden="true" />刷新
+      </button>
     </header>
     <AppLoadingState v-if="isLoading" label="正在刷新活跃告警" />
     <AppErrorState v-else-if="errorMessage !== null" :can-retry="true" :message="errorMessage" @retry="emit('refresh')" />
     <AppEmptyState
       v-else-if="alerts.length === 0"
-      class="active-alert-list__empty-state"
-      detail="告警源正常返回了空快照。新的告警触发后，会通过实时订阅自动出现在这里。"
+      detail="新告警触发后会自动显示在这里。"
       title="当前没有活跃告警"
     >
       <template #action>
-        <button class="active-alert-list__refresh" type="button" :disabled="isLoading" @click="emit('refresh')">刷新告警</button>
+        <button type="button" @click="emit('refresh')">刷新告警</button>
       </template>
     </AppEmptyState>
-    <ul v-else>
-      <li v-for="alert in alerts" :key="alert.id">
-        <div class="active-alert-list__signal"><AlertTriangle :size="16" aria-hidden="true" /><div><strong>{{ alert.alertName }}</strong><p>{{ alert.summary }}</p></div></div>
-        <dl><div><dt>服务</dt><dd>{{ alert.service }}</dd></div><div><dt>级别</dt><dd :class="`active-alert-list__severity--${alert.severity.toLowerCase()}`">{{ alert.severity }}</dd></div><div><dt>状态</dt><dd><AsyncStatusBadge :status="alertStatus(alert.status)" compact /></dd></div><div><dt>开始时间</dt><dd>{{ formatStart(alert.startsAt) }}</dd></div><div v-if="alert.diagnosisStatus"><dt>自动诊断</dt><dd><AsyncStatusBadge :status="alert.diagnosisStatus" compact /></dd></div></dl>
-        <button type="button" :aria-label="`诊断 ${alert.alertName}`" :disabled="isDiagnosing(alert)" @click="emit('diagnose', alert)"><Stethoscope :size="15" aria-hidden="true" />{{ isDiagnosing(alert) ? "诊断中" : "诊断" }}</button>
-      </li>
-    </ul>
+    <template v-else>
+      <p v-if="diagnosisBusy" class="busy" role="status">当前诊断尚未结束，请在诊断台查看进度。</p>
+      <table aria-label="活跃告警列表">
+        <thead>
+          <tr>
+            <th scope="col" class="severity">级别</th>
+            <th scope="col">告警与摘要</th>
+            <th scope="col" class="service">服务</th>
+            <th scope="col" class="start">开始时间</th>
+            <th scope="col" class="state">状态</th>
+            <th scope="col" class="diagnosis-status">自动诊断</th>
+            <th scope="col" class="action">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="alert in alerts" :key="alert.id">
+            <td class="severity" :data-severity="alert.severity.toLowerCase()">{{ alert.severity || "未知" }}</td>
+            <th scope="row" class="signal">
+              {{ alert.alertName }}
+              <p v-if="alert.summary">{{ alert.summary }}</p>
+            </th>
+            <td class="service">{{ alert.service || "未指定服务" }}</td>
+            <td class="start">{{ formatStart(alert.startsAt) }}</td>
+            <td class="state">{{ alertStatus(alert.status) }}</td>
+            <td class="diagnosis-status">
+              <template v-if="alert.diagnosisStatus">
+                <span aria-hidden="true">自动诊断 </span>{{ describeAsyncStatus(alert.diagnosisStatus).label }}
+              </template>
+              <span v-else class="unassigned">—</span>
+            </td>
+            <td class="action">
+              <button
+                type="button"
+                :aria-label="`诊断 ${alert.alertName}`"
+                :disabled="diagnosisBusy || isDiagnosing(alert)"
+                @click="emit('diagnose', alert)"
+              >{{ isDiagnosing(alert) ? "诊断中" : "诊断" }}</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.active-alert-list { border-bottom: 1px solid var(--line); }
-header { align-items: center; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; min-height: 3.8rem; padding: 0.8rem 1.2rem; }
-header p { color: var(--text-tertiary); font-size: 0.7rem; font-weight: 600; margin: 0 0 0.2rem; }
-h2 { font-size: 0.9rem; font-weight: 600; margin: 0; }
-header button { align-items: center; border: 1px solid var(--line-strong); display: inline-flex; height: 2rem; justify-content: center; width: 2rem; }
-header button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent-border); color: var(--accent-strong); }
-header button:disabled { cursor: wait; opacity: 0.65; }
-.active-alert-list__refreshing { animation: rotate 0.8s linear infinite; }
-.loading-state, .error-state, .active-alert-list__empty-state { margin: 0.9rem 1.2rem; }
-.active-alert-list__refresh { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.78rem; font-weight: 600; justify-self: start; min-height: 2rem; padding: 0 0.75rem; }
-.active-alert-list__refresh:hover:not(:disabled) { border-color: var(--accent-border); color: var(--accent-strong); }
-ul { list-style: none; margin: 0; max-height: 19rem; overflow-y: auto; padding: 0; }
-li { align-items: start; border-top: 1px solid var(--line); display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); padding: 0.85rem 1.2rem; }
-.active-alert-list__signal { align-items: flex-start; color: var(--danger); display: flex; gap: 0.55rem; min-width: 0; }
-.active-alert-list__signal > div { color: var(--text-primary); min-width: 0; }
-strong { display: block; font-size: 0.82rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.active-alert-list__signal p { color: var(--text-secondary); font-size: 0.77rem; line-height: 1.4; margin: 0.2rem 0 0; }
-dl { display: grid; gap: 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
-dt { color: var(--text-tertiary); font-size: 0.65rem; font-weight: 600; }
-dd { color: var(--text-secondary); font-size: 0.75rem; margin: 0.2rem 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.active-alert-list__severity--critical, .active-alert-list__severity--high { color: var(--danger); font-weight: 600; }
-.active-alert-list__severity--warning { color: var(--warning); font-weight: 600; }
-li > button { align-items: center; border: 1px solid var(--accent-border); color: var(--accent-strong); display: inline-flex; font-size: 0.78rem; font-weight: 600; gap: 0.35rem; justify-self: start; min-height: 2rem; padding: 0 0.55rem; }
-li > button:hover:not(:disabled) { background: var(--accent-soft); }
-li > button:disabled { cursor: wait; opacity: 0.65; }
-@keyframes rotate { to { transform: rotate(360deg); } }
-@media (max-width: 520px) { header, li { padding-left: 0.9rem; padding-right: 0.9rem; } dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.active-alert-list { container-type: inline-size; min-width: 0; }
+header { align-items: center; display: flex; justify-content: space-between; padding: 0.75rem var(--oncall-gutter); }
+h2 { font-size: 0.95rem; margin: 0; }
+h2 span { color: var(--text-secondary); font-size: 0.8rem; font-weight: 400; margin-left: 0.4rem; }
+button { align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); display: inline-flex; font-size: 0.8rem; gap: 0.4rem; justify-content: center; min-height: 2rem; padding: 0 0.65rem; }
+button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-strong); }
+button:disabled { color: var(--text-secondary); cursor: not-allowed; }
+.loading-state, .error-state, .empty-state, .busy { margin: 0.75rem var(--oncall-gutter); }
+.busy { color: var(--text-secondary); }
+table { border-collapse: collapse; font-size: 0.81rem; line-height: 1.5; table-layout: fixed; text-align: left; width: 100%; }
+th, td { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; padding: 0.8rem 0.45rem; }
+thead th { background: var(--surface-inset); color: var(--text-secondary); font-size: 0.77rem; font-weight: 500; padding-block: 0.52rem; position: sticky; top: 0; }
+tbody tr:is(:hover, :focus-within) { background: var(--surface-hover); }
+.severity { grid-area: severity; padding-left: var(--oncall-gutter); width: 7rem; }
+td.severity { color: var(--text-secondary); font-weight: 600; }
+td.severity[data-severity="critical"], td.severity[data-severity="high"] { color: var(--status-danger-text); }
+td.severity[data-severity="warning"], td.severity[data-severity="medium"] { color: var(--status-waiting-text); }
+.signal { font-size: 0.88rem; font-weight: 600; grid-area: signal; }
+.signal p { color: var(--text-secondary); font-size: 0.8rem; font-weight: 400; margin: 0.12rem 0 0; }
+.service { grid-area: service; width: 15%; }
+.start { color: var(--text-secondary); font-variant-numeric: tabular-nums; grid-area: start; width: 7.5rem; }
+.state { grid-area: state; width: 5rem; }
+.diagnosis-status { grid-area: diagnosis; width: 6rem; }
+.diagnosis-status span:not(.unassigned) { display: none; }
+.action { grid-area: action; padding-right: var(--oncall-gutter); text-align: center; width: 6.5rem; }
+.action button:not(:disabled) { border-color: var(--accent-border); color: var(--accent-strong); font-weight: 600; }
+@container (max-width: 54rem) {
+  header { padding-block: 0.45rem; }
+  button { min-height: 2.5rem; }
+  thead { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+  table, tbody { display: block; }
+  tbody tr {
+    align-items: center;
+    border-top: 1px solid var(--line);
+    display: grid;
+    gap: 0.4rem 0.75rem;
+    grid-template-areas: "severity service action" "signal signal signal" "state diagnosis start";
+    grid-template-columns: 4.4rem minmax(0, 1fr) 5.7rem;
+    padding: 0.65rem var(--oncall-gutter) 0.9rem;
+  }
+  tbody tr > [class] { border: 0; min-width: 0; padding: 0; width: auto; }
+  .state, .start, .diagnosis-status { color: var(--text-secondary); font-size: 0.76rem; }
+  .diagnosis-status span:not(.unassigned) { display: inline; }
+  .unassigned { display: none; }
+  .action, .start { text-align: right; }
+}
 </style>

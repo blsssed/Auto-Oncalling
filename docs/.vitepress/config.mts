@@ -8,6 +8,7 @@ const activeItems = [
   { text: "document-ingestion-enhancement", link: "/changes/active/document-ingestion-enhancement/" },
   { text: "p3-aiops-reliability", link: "/changes/active/p3-aiops-reliability/" },
   { text: "prometheus-metrics-explorer", link: "/changes/active/prometheus-metrics-explorer/" },
+  { text: "simplify-duty-desk", link: "/changes/active/simplify-duty-desk/" },
 ];
 
 const archivedItems = [

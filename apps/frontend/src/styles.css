@@ -190,3 +190,49 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
+
+/* 值班区单独使用低饱和强调色。红、黄和绿留给状态，不改变聊天等页面的品牌色。 */
+.workspace-layout--oncall {
+  --rail: #f3f6f8;
+  --rail-muted: #475967;
+  --rail-active: #dbe9ee;
+  --text-primary: #1b2b36;
+  --text-secondary: #4d606e;
+  --text-tertiary: #566876;
+  --surface-inset: #f2f5f7;
+  --surface-hover: #f5f9fa;
+  --accent: #116276;
+  --accent-solid: #11586c;
+  --accent-strong: #0d5367;
+  --accent-soft: #e3eff1;
+  --accent-border: #91b5be;
+  --focus-ring: #106c85;
+  --accent-focus: #106c85;
+  --status-waiting-text: #8a5500;
+  --status-success-text: #126348;
+  --status-danger-text: #ab352c;
+  --status-running-text: #244f9e;
+}
+[data-theme="dark"] .workspace-layout--oncall {
+  --rail: #101820;
+  --rail-muted: #acbcc8;
+  --rail-active: #233c49;
+  --text-primary: #e8eef2;
+  --text-secondary: #bdcbd5;
+  --text-tertiary: #a3b5c3;
+  --surface-inset: #1b2532;
+  --surface-hover: #192634;
+  --accent: #91cddc;
+  --accent-solid: #22647a;
+  --accent-strong: #a1d9e5;
+  --accent-soft: #203843;
+  --accent-border: #497584;
+  --focus-ring: #91ccdb;
+  --accent-focus: #91ccdb;
+  --status-waiting-text: #ecc586;
+  --status-success-text: #87d4ae;
+  --status-danger-text: #ff9b91;
+  --status-running-text: #a6c8fc;
+}
+.workspace-layout--oncall summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.workspace-layout--oncall ::selection { background: var(--rail-active); color: var(--text-primary); }

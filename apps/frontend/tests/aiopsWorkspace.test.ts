@@ -35,6 +35,21 @@ describe("aiops workspace navigation", () => {
     expect(wrapper.get('[aria-current="page"]').text()).toBe("总览");
   });
 
+  it("keeps alert triage, diagnosis and history first with secondary pages in a disclosure", async () => {
+    const router = createRouter();
+    await router.push("/aiops/alerts");
+    const wrapper = mount(AiopsSubNav, { props: { duty: true }, global: { plugins: [router] } });
+    expect(wrapper.findAll(".aiops-sub-nav > a").map(link => link.text())).toEqual(["告警", "诊断", "历史"]);
+    expect(wrapper.get("summary").text()).toBe("更多");
+    expect(wrapper.findAll("details a").map(link => link.attributes("href"))).toEqual(["/aiops/overview", "/aiops/cases"]);
+    const details = wrapper.get("details").element as HTMLDetailsElement;
+    details.open = true;
+    await wrapper.get("summary").trigger("keydown", { key: "Escape" });
+    expect(details.open).toBe(false);
+    await router.push("/aiops/cases");
+    expect(wrapper.get("summary").text()).toContain("案例");
+  });
+
   it("highlights exactly one tab across the workspace routes", async () => {
     for (const [path, label] of [
       ["/aiops", "诊断"],

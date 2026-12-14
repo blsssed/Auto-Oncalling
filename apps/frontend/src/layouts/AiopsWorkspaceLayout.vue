@@ -14,13 +14,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="aiops-workspace">
-    <AiopsSubNav />
+    <AiopsSubNav duty />
     <div class="aiops-workspace__body"><RouterView /></div>
   </div>
 </template>
 
 <style scoped>
-.aiops-workspace { background: var(--surface-raised); display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
+.aiops-workspace { --oncall-gutter: clamp(1rem, 2.4vw, 1.6rem); background: var(--surface-raised); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
 .aiops-workspace__body { min-height: 0; overflow: hidden; }
-@media (max-width: 860px) { .aiops-workspace__body { overflow: auto; } }
 </style>
