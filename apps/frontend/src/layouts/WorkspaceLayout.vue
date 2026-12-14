@@ -49,7 +49,7 @@ function runChat(operation: () => Promise<unknown>): void {
         <RadioTower :size="20" stroke-width="1.8" aria-hidden="true" />
         <span>Auto Oncall</span>
       </RouterLink>
-      <WorkspaceNavigation :active-path="route.path">
+      <WorkspaceNavigation :active-path="route.path" :duty="isOncall">
         <template #chat-history>
           <ChatSessionList
             :active-session-id="chat.activeSessionId"

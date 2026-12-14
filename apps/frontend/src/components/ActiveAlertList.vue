@@ -72,7 +72,7 @@ function isDiagnosing(alert: ActiveAlert): boolean {
             <th scope="col" class="service">服务</th>
             <th scope="col" class="start">开始时间</th>
             <th scope="col" class="state">状态</th>
-            <th scope="col" class="diagnosis">自动诊断</th>
+            <th scope="col" class="diagnosis-status">自动诊断</th>
             <th scope="col" class="action">操作</th>
           </tr>
         </thead>
@@ -86,11 +86,11 @@ function isDiagnosing(alert: ActiveAlert): boolean {
             <td class="service">{{ alert.service || "未指定服务" }}</td>
             <td class="start">{{ formatStart(alert.startsAt) }}</td>
             <td class="state">{{ alertStatus(alert.status) }}</td>
-            <td class="diagnosis">
+            <td class="diagnosis-status">
               <template v-if="alert.diagnosisStatus">
                 <span aria-hidden="true">自动诊断 </span>{{ describeAsyncStatus(alert.diagnosisStatus).label }}
               </template>
-              <template v-else>—</template>
+              <span v-else class="unassigned">—</span>
             </td>
             <td class="action">
               <button
@@ -130,8 +130,8 @@ td.severity[data-severity="warning"], td.severity[data-severity="medium"] { colo
 .service { grid-area: service; width: 15%; }
 .start { color: var(--text-secondary); font-variant-numeric: tabular-nums; grid-area: start; width: 7.5rem; }
 .state { grid-area: state; width: 5rem; }
-.diagnosis { grid-area: diagnosis; width: 6rem; }
-.diagnosis span { display: none; }
+.diagnosis-status { grid-area: diagnosis; width: 6rem; }
+.diagnosis-status span:not(.unassigned) { display: none; }
 .action { grid-area: action; padding-right: var(--oncall-gutter); text-align: center; width: 6.5rem; }
 .action button:not(:disabled) { border-color: var(--accent-border); color: var(--accent-strong); font-weight: 600; }
 @container (max-width: 54rem) {
@@ -145,12 +145,13 @@ td.severity[data-severity="warning"], td.severity[data-severity="medium"] { colo
     display: grid;
     gap: 0.4rem 0.75rem;
     grid-template-areas: "severity service action" "signal signal signal" "state diagnosis start";
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(4.4rem, auto);
+    grid-template-columns: 4.4rem minmax(0, 1fr) 5.7rem;
     padding: 0.65rem var(--oncall-gutter) 0.9rem;
   }
-  tbody :is(th, td) { border: 0; min-width: 0; padding: 0; width: auto; }
-  .state, .start, .diagnosis { color: var(--text-secondary); font-size: 0.76rem; }
-  .diagnosis span { display: inline; }
+  tbody tr > [class] { border: 0; min-width: 0; padding: 0; width: auto; }
+  .state, .start, .diagnosis-status { color: var(--text-secondary); font-size: 0.76rem; }
+  .diagnosis-status span:not(.unassigned) { display: inline; }
+  .unassigned { display: none; }
   .action, .start { text-align: right; }
 }
 </style>

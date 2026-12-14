@@ -14,7 +14,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="aiops-workspace">
-    <AiopsSubNav />
+    <AiopsSubNav duty />
     <div class="aiops-workspace__body"><RouterView /></div>
   </div>
 </template>
@@ -22,9 +22,4 @@ onBeforeUnmount(() => {
 <style scoped>
 .aiops-workspace { --oncall-gutter: clamp(1rem, 2.4vw, 1.6rem); background: var(--surface-raised); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
 .aiops-workspace__body { min-height: 0; overflow: hidden; }
-@media (max-width: 520px) {
-  .aiops-workspace :deep(.aiops-sub-nav) { gap: 0; padding: 0; }
-  .aiops-workspace :deep(.aiops-sub-nav__link) { flex: 1; font-size: 0.84rem; justify-content: center; min-height: 2.75rem; }
-  .aiops-workspace :deep(.aiops-sub-nav__link svg) { display: none; }
-}
 </style>

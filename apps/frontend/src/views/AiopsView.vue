@@ -148,7 +148,7 @@ function startDiagnostic(query: string, alert: Record<string, unknown> | undefin
 .loading-state, .error-state { align-self: start; margin: var(--oncall-gutter); }
 .aiops-view__console { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden; }
 .aiops-view__center { align-content: start; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; overflow: auto; overscroll-behavior: contain; }
-.aiops-view__center > * { min-height: min-content; min-width: 0; }
+.aiops-view__center > * { height: max-content; min-width: 0; }
 .aiops-view__task { border-bottom: 1px solid var(--line); padding: 0.85rem var(--oncall-gutter); }
 .aiops-view__actions { align-items: center; display: flex; flex-wrap: wrap; gap: 0.55rem; justify-content: space-between; }
 .aiops-view__actions :is(button, a) { align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--accent-strong); display: inline-flex; font-size: 0.82rem; font-weight: 600; min-height: 2.1rem; padding: 0 0.7rem; text-decoration: none; }

@@ -4,6 +4,7 @@ import { computed } from "vue";
 
 const props = defineProps<{
   readonly activePath: string;
+  readonly duty?: boolean;
   /** 移动端底栏的紧凑形态：渲染 6 个平铺入口（含个人中心），不带子导航与插槽。 */
   readonly compact?: boolean;
 }>();
@@ -48,8 +49,8 @@ function isActive(activePath: string, to: string): boolean {
       >
         <component :is="entry.icon" :size="18" stroke-width="1.8" aria-hidden="true" />
         <span class="workspace-navigation__text">
-          <span class="workspace-navigation__label">{{ "compactLabel" in entry && compact ? entry.compactLabel : entry.label }}</span>
-          <span v-if="!compact && 'caption' in entry" class="workspace-navigation__caption">{{ entry.caption }}</span>
+          <span class="workspace-navigation__label">{{ "compactLabel" in entry && compact ? entry.compactLabel : duty && entry.to === "/aiops" ? "值班台" : entry.label }}</span>
+          <span v-if="!compact && !duty && 'caption' in entry" class="workspace-navigation__caption">{{ entry.caption }}</span>
         </span>
       </RouterLink>
       <div v-if="!compact && entry.to === '/monitor/metrics'" class="workspace-navigation__sub">

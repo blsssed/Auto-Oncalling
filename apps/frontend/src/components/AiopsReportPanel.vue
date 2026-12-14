@@ -106,7 +106,7 @@ details > summary { cursor: pointer; padding: .8rem 0; font-size: .8rem; }
 .aiops-report__header h3 { font-size: 1rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .aiops-report__meta { color: var(--text-secondary); font-size: 0.76rem; }
 .aiops-report__meta time { font-variant-numeric: tabular-nums; margin-left: 0.5rem; }
-.aiops-report__document { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; margin-top: 1rem; min-width: 0; overflow: hidden; }
+.aiops-report__document { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; margin-top: 1rem; min-height: max-content; min-width: 0; overflow: hidden; }
 .aiops-report__document > :deep(.markdown-content) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .aiops-report__document :deep(.diagnosis) { max-width: 66rem; padding: 0.4rem 0 1rem; }
 .aiops-report__document :deep(.assessment) { border: 0; border-radius: var(--radius-sm); display: inline-block; }

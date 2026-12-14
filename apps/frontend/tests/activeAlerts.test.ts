@@ -55,6 +55,21 @@ describe("active AIOps alerts", () => {
     expect(button.attributes("disabled")).toBeDefined();
   });
 
+  it("keeps the table actionable without stale data or duplicate requests", async () => {
+    const wrapper = mount(ActiveAlertList, {
+      props: { alerts: [{ ...alert, startsAt: "bad-date" }], errorMessage: null, isLoading: false, diagnosisBusy: true }
+    });
+    expect(wrapper.findAll("thead th[scope=col]")).toHaveLength(7);
+    expect(wrapper.get("th[scope=row]").text()).toContain(alert.alertName);
+    expect(wrapper.get("tbody").text()).toContain("时间未知");
+    expect(wrapper.get("tbody button").attributes("disabled")).toBeDefined();
+    await wrapper.setProps({ errorMessage: "实时告警连接中断。" });
+    expect(wrapper.find("table").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain(alert.alertName);
+    await wrapper.get("[role=alert] button").trigger("click");
+    expect(wrapper.emitted("refresh")).toHaveLength(1);
+  });
+
   it("loads real alert data and creates a diagnosis with the selected context", async () => {
     const created: CreateCall[] = [];
     setAiopsClientFactoryForTests(() => fakeClient(created));
