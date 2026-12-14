@@ -12,6 +12,7 @@ title: OpenSpec 变更
 - [document-ingestion-enhancement](/changes/active/document-ingestion-enhancement/)
 - [p3-aiops-reliability](/changes/active/p3-aiops-reliability/)
 - [prometheus-metrics-explorer](/changes/active/prometheus-metrics-explorer/)
+- [simplify-duty-desk](/changes/active/simplify-duty-desk/)
 
 ## 已归档
 
